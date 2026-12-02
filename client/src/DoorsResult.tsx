@@ -141,7 +141,7 @@ export function DoorsResult({ view, doors, isHost, act, isJustFinished }: Props)
           {copiedAt ? 'コピーしました' : 'ログをコピー'}
         </button>
         {isHost ? (
-          <button className="primary" onClick={() => act('lobby')}>
+          <button className="primary" onClick={() => act('lobby', { abort: false })}>
             ロビーに戻る (設定は引き継ぎます)
           </button>
         ) : (

@@ -326,7 +326,8 @@ export interface ClientEventPayloads {
   unplace: Fields<'cardId'>;
   move: Fields<'cardId' | 'toIndex'>;
   open: Empty;
-  lobby: Empty;
+  // abort: true は進行中のラウンドの中止、false は結果画面などからロビーへ戻る。押した時点と状況が変わっていたら断る
+  lobby: Fields<'abort'>;
   mode: Fields<'mode'>;
   'doors:settings': Record<string, unknown>;
   'doors:reroll-gm': Empty;
