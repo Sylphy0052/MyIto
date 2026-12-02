@@ -55,6 +55,8 @@ export function App() {
   const [shutdownNotified, setShutdownNotified] = useState(false);
   // 放置でサーバに切られたときの告知。自動再接続しないので再接続ボタンを出す。接続し直したら消す
   const [idleClosed, setIdleClosed] = useState<IdleCloseNotice | null>(null);
+  // 再接続ボタンで入り直すところか。サーバに人の操作として数えてもらうため、join が通るまで manual を付ける
+  const isManualRejoin = useRef(false);
   const errorTimer = useRef<number | undefined>(undefined);
   const [bgmVolume, setBgmVolume] = useBgmVolume();
   useBgm(bgmCategoryFor(view), bgmVolume);
@@ -77,8 +79,10 @@ export function App() {
       const s = loadSession();
       if (!s) return;
       const current = ++generation;
-      const res = await send('join', { code: s.code, name: s.name, token: s.token });
-      if (current !== generation || res.ok) return;
+      const res = await send('join', { code: s.code, name: s.name, token: s.token, manual: isManualRejoin.current });
+      if (current !== generation) return;
+      if (res.ok || !res.retry) isManualRejoin.current = false;
+      if (res.ok) return;
       showError(res.error);
       // 一時的な失敗はセッションを残して再試行し、サーバが断ったとき (ルームや席が無い) だけ捨てる
       if (res.retry) {
@@ -119,6 +123,13 @@ export function App() {
     setShutdownNotified(false);
   };
 
+  /** 放置で切られた後の再接続。告知を消して「再接続しています」のバナーへ切り替え、つながったら rejoin が同じ席へ戻す */
+  const reconnect = () => {
+    isManualRejoin.current = true;
+    setIdleClosed(null);
+    socket.connect();
+  };
+
   const leave = async () => {
     await send('leave');
     clearSession();
@@ -151,7 +162,7 @@ export function App() {
       {idleClosed && (
         <div className="shutdown-notice idle-notice" role="alert">
           {idleClosed.idleMin}分のあいだ操作が無かったため、接続を切りました。
-          <button className="small" onClick={() => socket.connect()}>
+          <button className="small" onClick={reconnect}>
             再接続
           </button>
         </div>

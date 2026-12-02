@@ -31,7 +31,13 @@ const UNPLAYED_ROOM_IDLE_MS = 3 * 60_000;
 const SWEEP_INTERVAL_MS = 60_000;
 // 人の操作がこの時間無い部屋は、接続中の人がいても全員の接続を切る (開いたまま放置したタブが枠を使い続けないように)。
 // 部屋は消さず、切断後は上の ROOM_IDLE_MS / UNPLAYED_ROOM_IDLE_MS で片付ける。環境変数はテストで短くするためのもの
-const ROOM_ACTION_IDLE_MS = Number(process.env.ROOM_ACTION_IDLE_MS) > 0 ? Number(process.env.ROOM_ACTION_IDLE_MS) : 30 * 60_000;
+const ROOM_ACTION_IDLE_MS = positiveMs(process.env.ROOM_ACTION_IDLE_MS) ?? 30 * 60_000;
+
+/** 環境変数のミリ秒を読む。有限の正の数でなければ undefined (Infinity で無効にされないように) */
+function positiveMs(raw: string | undefined): number | undefined {
+  const n = Number(raw);
+  return Number.isFinite(n) && n > 0 ? n : undefined;
+}
 // 接続元アドレスごとのルーム作成の上限。直近 CREATE_WINDOW_MS に CREATE_MAX_PER_WINDOW 回まで。
 // 同じ回線 (会社・会議室) から数部屋を一度に作る使い方は止めず、連打だけを断る。
 // 接続ごとに数えると、つなぎ直すだけで逃れられる
@@ -67,6 +73,8 @@ let shuttingDown = false;
 const rooms = new Map<string, Room>();
 /** 一度でもロビーを出たルームのコード。ルームを消すときに一緒に消す */
 const playedRooms = new Set<string>();
+/** 放置で切る告知を送り、切断を待っている部屋 */
+const closingRooms = new Set<Room>();
 /** ルームを作った接続元の単位 (createKey)。ルームを消すときに一緒に消す */
 const roomCreators = new Map<string, string>();
 
@@ -245,10 +253,15 @@ function broadcast(room: Room): void {
  * disconnect(true) (io server disconnect) で切るので、クライアントは自動再接続しない。戻るときは画面の再接続ボタンから
  */
 function closeIdleRoom(room: Room): void {
+  // 告知から切断までの間に次の掃除が来ても、二重に告知しない
+  if (closingRooms.has(room)) return;
+  closingRooms.add(room);
   const sockets = [...roomSockets(room.code)];
-  for (const s of sockets) s.emit('idle-close', { idleMin: Math.round(ROOM_ACTION_IDLE_MS / 60_000) });
+  for (const s of sockets) s.emit('idle-close', { idleMin: Math.max(1, Math.round(ROOM_ACTION_IDLE_MS / 60_000)) });
   setTimeout(() => {
-    for (const s of sockets) if (s.connected) s.disconnect(true);
+    closingRooms.delete(room);
+    // 告知の後に別の部屋へ移ったソケットは切らない
+    for (const s of sockets) if (s.connected && s.data.code === room.code) s.disconnect(true);
   }, SHUTDOWN_NOTICE_MS);
 }
 
@@ -430,12 +443,13 @@ function watchGm(room: Room, playerId: string): void {
   }, GM_GRACE_MS + 1_000);
 }
 
-function enter(socket: GameSocket, room: Room, name: string, token: unknown, ack: Ack): void {
+function enter(socket: GameSocket, room: Room, name: string, token: unknown, ack: Ack, isManual = false): void {
   try {
-    // token で同じ席へ入り直すのは自動再接続でも起きるので、人の操作に数えない (放置したタブが瞬断のたびに延命しないように)
+    // token で同じ席へ入り直すのは自動再接続でも起きるので、人の操作に数えない (放置したタブが瞬断のたびに延命しないように)。
+    // 放置で切られた後に再接続ボタンで戻ったとき (isManual) は人の操作なので数える。数えないと次の掃除でまた切られる
     const isRejoin = typeof token === 'string' && room.players.some((p) => p.token === token);
     const player = room.join(name, typeof token === 'string' ? token : undefined);
-    if (!isRejoin) room.lastActionAt = Date.now();
+    if (!isRejoin || isManual) room.lastActionAt = Date.now();
     if (socket.data.code !== room.code || socket.data.playerId !== player.id) detach(socket);
     socket.data.code = room.code;
     socket.data.playerId = player.id;
@@ -522,7 +536,7 @@ io.on('connection', (socket: GameSocket) => {
     enter(socket, room, name, undefined, ack);
   });
 
-  socket.on('join', (p: { code?: unknown; name?: unknown; token?: unknown; key?: unknown }, ack: Ack) => {
+  socket.on('join', (p: { code?: unknown; name?: unknown; token?: unknown; key?: unknown; manual?: unknown }, ack: Ack) => {
     if (typeof ack !== 'function') return;
     if (isFlooding(socket)) return ack({ ok: false, error: '操作が多すぎます。少し待ってください', retry: true });
     const code = cleanText(p?.code, 4).toUpperCase();
@@ -546,7 +560,7 @@ io.on('connection', (socket: GameSocket) => {
       recordJoinFailure(limitKey, code, now);
       return ack({ ok: false, error: 'ルームが見つかりません' });
     }
-    enter(socket, room, cleanText(p?.name, LIMITS.name), p?.token, ack);
+    enter(socket, room, cleanText(p?.name, LIMITS.name), p?.token, ack, p?.manual === true);
   });
 
   socket.on('leave', (_p: unknown, ack: Ack) => {

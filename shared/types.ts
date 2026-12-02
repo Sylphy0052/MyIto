@@ -258,7 +258,8 @@ type Empty = Record<string, never> | undefined;
 /** クライアントがサーバへ送るイベントの名前とペイロードの対応 */
 export interface ClientEventPayloads {
   create: Fields<'name'>;
-  join: Fields<'code' | 'name' | 'token' | 'key'>;
+  /** manual: 人が再接続ボタンで入り直した (token での入り直しでも、操作に数える) */
+  join: Fields<'code' | 'name' | 'token' | 'key' | 'manual'>;
   leave: Empty;
   settings: Fields<'cardsPerPlayer'>;
   'topic:random': Empty;
