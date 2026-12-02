@@ -3,7 +3,7 @@
 // 使い方: node howto-shots.mjs <base URL> [出力dir (既定: ../../client/public/howto)]
 // 必要: ffmpeg (libwebp)。環境変数CHROME_PATHでChromeの場所を上書きできる
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { launchChrome } from './lib.mjs';
@@ -135,8 +135,17 @@ for (const f of readdirSync(tmp).filter((n) => n.endsWith('.png'))) {
   const dest = join(tmp, f.replace(/\.png$/, '.webp'));
   execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-i', join(tmp, f), '-quality', WEBP_QUALITY, dest]);
 }
+// 出力dir内の作業dirへ全部コピーしてから、1枚ずつrenameで置き換える。
+// コピー中に失敗しても、出力dirの既存の画像には触れない (renameは同じdir内なので一瞬で済む)
 mkdirSync(out, { recursive: true });
-for (const f of readdirSync(tmp).filter((n) => n.endsWith('.webp'))) {
-  copyFileSync(join(tmp, f), join(out, f));
-  console.log(`wrote ${join(out, f)}`);
+const stage = mkdtempSync(join(out, '.stage-'));
+try {
+  const webps = readdirSync(tmp).filter((n) => n.endsWith('.webp'));
+  for (const f of webps) copyFileSync(join(tmp, f), join(stage, f));
+  for (const f of webps) {
+    renameSync(join(stage, f), join(out, f));
+    console.log(`wrote ${join(out, f)}`);
+  }
+} finally {
+  rmSync(stage, { recursive: true, force: true });
 }
