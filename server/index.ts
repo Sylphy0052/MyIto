@@ -22,6 +22,7 @@ import type { DoorsRound } from './doors';
 import { answerQuestion, generateSecretAnswer, judgeGuess, type HistoryItem, type Judgement, type SecretAnswer } from './doorsAi';
 import { AI_REPLY_FAILED, generateHints, generateReply, type ItoAiJob } from './itoAi';
 import { normalizeText } from '../shared/normalize';
+import { logRoomChange } from './roundLog';
 
 const PORT = Number(process.env.PORT ?? 47213);
 const HOST_GRACE_MS = 30_000;
@@ -264,6 +265,7 @@ function createKey(socket: GameSocket): string {
 
 function broadcast(room: Room): void {
   room.lastActiveAt = Date.now();
+  logRoomChange(room);
   if (room.phase !== 'lobby') playedRooms.add(room.code);
   // 状態が変わるたびに、AI GMが次にすることがあるかを見る。処理中の印は配信の前に付ける
   driveAiGm(room);
