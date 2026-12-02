@@ -249,7 +249,8 @@ export class DoorsRound {
     }
     if (isCounting) {
       if (this.turnDeadlineAt === 0) this.turnDeadlineAt = now + (this.turnLeftMs ?? this.turnLimitMs);
-    } else if (this.turnDeadlineAt > 0) {
+    } else if (this.turnDeadlineAt > 0 && now < this.turnDeadlineAt) {
+      // 締切を過ぎてタイマーが未発火の間に届いた提案 (承認者がいない・承認者の切断) では止めない。締切を残し、タイマーに手番切れを処理させる
       this.turnLeftMs = Math.max(0, this.turnDeadlineAt - now);
       this.turnDeadlineAt = 0;
     }
