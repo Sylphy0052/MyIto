@@ -877,7 +877,7 @@ export class DoorsEngine implements GameEngine {
         this.room.phase = round.phase;
         this.syncTimer();
         try {
-          this.room.onDoorsTimeUp?.();
+          this.room.onTimeUp?.();
         } catch (e) {
           console.error('doors time-up broadcast failed', e);
         }

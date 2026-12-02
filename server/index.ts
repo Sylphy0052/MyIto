@@ -23,7 +23,6 @@ import { answerQuestion, generateSecretAnswer, judgeGuess, type HistoryItem, typ
 import { normalizeText } from '../shared/normalize';
 
 const PORT = Number(process.env.PORT ?? 47213);
-const REVEAL_INTERVAL_MS = 1_200;
 const HOST_GRACE_MS = 30_000;
 const ROOM_IDLE_MS = 60 * 60_000;
 // 一度もロビーを出ずに無人になったルームは早く片付ける (作成の連打で枠を埋められないようにする)
@@ -538,7 +537,7 @@ io.on('connection', (socket: GameSocket) => {
     recentCreates.set(limitKey, [...recent, now]);
     roomCreators.set(code, limitKey);
     const room = new Room(code);
-    room.onDoorsTimeUp = () => broadcast(room);
+    room.onTimeUp = () => broadcast(room);
     rooms.set(room.code, room);
     enter(socket, room, name, undefined, ack);
   });
@@ -587,7 +586,7 @@ io.on('connection', (socket: GameSocket) => {
 
   socket.on(
     'settings',
-    withRoom(socket, (room, pid, p) => room.setSettings(pid, p.cardsPerPlayer)),
+    withRoom(socket, (room, pid, p) => room.setSettings(pid, p)),
   );
   socket.on(
     'topic:random',
@@ -675,7 +674,7 @@ io.on('connection', (socket: GameSocket) => {
   );
   socket.on(
     'open',
-    withRoom(socket, (room, pid) => room.open(pid, REVEAL_INTERVAL_MS, () => broadcast(room))),
+    withRoom(socket, (room, pid) => room.open(pid, () => broadcast(room))),
   );
   socket.on(
     'lobby',

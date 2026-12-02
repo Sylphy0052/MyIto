@@ -8,7 +8,7 @@ import { LatestReply, PlayPhase } from './DoorsPlay';
 import { SecretAnswer } from './DoorsGm';
 import { DoorsResult } from './DoorsResult';
 import { GmPortrait } from './GmPortrait';
-import { TimeLeft, TimeUpNotice, TurnLeft, TurnTimeoutNotice } from './DoorsTime';
+import { TimeLeft, TimeUpNotice, TurnLeft, TurnTimeoutNotice } from './GameTime';
 import { playChime } from './sound';
 
 interface Props {

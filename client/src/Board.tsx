@@ -3,6 +3,7 @@ import { m } from 'motion/react';
 import { isReadyToOpen, type CardView, type RoomView } from '../../shared/types';
 import { Card } from './Card';
 import { DEAL_INTERVAL_S } from './dealTiming';
+import { ItoTimeLeft } from './GameTime';
 import type { Act } from './RoomScreen';
 
 interface Props {
@@ -241,6 +242,7 @@ export function Board({ view, isHost, nameOf, act, onHint, isDealing }: Props) {
         </div>
       </section>
 
+      {isPlaying && <ItoTimeLeft timeLeftMs={view.itoTimeLeftMs} />}
       {isPlaying &&
         (isHost ? (
           <button className="primary big" disabled={!isAllPlaced} onClick={() => act('open')}>
