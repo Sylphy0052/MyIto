@@ -34,6 +34,9 @@ const SWEEP_INTERVAL_MS = 60_000;
 // 接続ごとに数えると、つなぎ直すだけで逃れられる
 const CREATE_WINDOW_MS = 30_000;
 const CREATE_MAX_PER_WINDOW = 5;
+// 接続元アドレスごとの、まだ一度もロビーを出ていないルームの数の上限。
+// 作っては離れるのを繰り返して、少ないアドレスで MAX_ROOMS を埋められないようにする
+const MAX_UNPLAYED_ROOMS_PER_KEY = 5;
 const MAX_ROOMS = 200;
 // 接続元アドレスごとの同時接続数。同じ回線 (家庭・会議室) で数ルーム遊ぶ使い方は止めない
 const MAX_CONNECTIONS_PER_KEY = 20;
@@ -61,6 +64,8 @@ let shuttingDown = false;
 const rooms = new Map<string, Room>();
 /** 一度でもロビーを出たルームのコード。ルームを消すときに一緒に消す */
 const playedRooms = new Set<string>();
+/** ルームを作った接続元の単位 (createKey)。ルームを消すときに一緒に消す */
+const roomCreators = new Map<string, string>();
 
 const app = express();
 // 画面ファイルの場所。ビルド済みJS (dist/server/index.js) からは隣の dist/client、
@@ -207,6 +212,13 @@ function addressToKey(rawAddress: string): string | null {
   if (!address) return null;
   return address.includes(':') ? `v6:${ipv6Prefix(address)}` : `addr:${address}`;
 }
+/** その単位が作ったルームのうち、残っていて一度もロビーを出ていないものの数 */
+function countUnplayedRoomsBy(key: string): number {
+  let n = 0;
+  for (const [code, creator] of roomCreators) if (creator === key && !playedRooms.has(code)) n++;
+  return n;
+}
+
 function createKey(socket: GameSocket): string {
   return addressToKey(socket.handshake.address ?? '') ?? `socket:${socket.id}`;
 }
@@ -470,6 +482,9 @@ io.on('connection', (socket: GameSocket) => {
         error: `ルームの作成は${CREATE_WINDOW_MS / 1000}秒に${CREATE_MAX_PER_WINDOW}回までです。少し待ってください`,
       });
     }
+    if (countUnplayedRoomsBy(limitKey) >= MAX_UNPLAYED_ROOMS_PER_KEY) {
+      return ack({ ok: false, error: '始まっていないルームが多すぎます。作ったルームで遊ぶか、数分待ってください' });
+    }
     if (rooms.size >= MAX_ROOMS) return ack({ ok: false, error: 'ルーム数が上限です。既存のルームに入ってください' });
     let code: string;
     try {
@@ -478,6 +493,7 @@ io.on('connection', (socket: GameSocket) => {
       return ack({ ok: false, error: errorMessage(e) });
     }
     recentCreates.set(limitKey, [...recent, now]);
+    roomCreators.set(code, limitKey);
     const room = new Room(code);
     room.onDoorsTimeUp = () => broadcast(room);
     rooms.set(room.code, room);
@@ -698,6 +714,7 @@ setInterval(() => {
       room.dispose();
       rooms.delete(code);
       playedRooms.delete(code);
+      roomCreators.delete(code);
       releaseRoomAiSlots(code);
     }
   }
