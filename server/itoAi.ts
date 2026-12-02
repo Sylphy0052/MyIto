@@ -131,7 +131,7 @@ export function kanjiForms(n: number): string[] {
 }
 
 /** 1文字の漢数字 (一〜十) は普通の言葉 (一緒・七夕) に紛れるので、数を表す語が続くときだけ止める */
-const COUNTER_AFTER = '(?:番|点|位|台|個|歳|才|割|くらい|ぐらい|前後|つ目)';
+const COUNTER_AFTER = '(?:番|点|位|台|個|歳|才|割|人|回|枚|匹|本|杯|冊|度|日|くらい|ぐらい|前後|つ目)';
 
 /** 数の読み (ひらがな)。「し」「く」は普通の言葉に紛れすぎるので持たない */
 const ONES_READINGS: readonly (readonly string[])[] = [
@@ -180,8 +180,15 @@ export function englishPattern(n: number): RegExp {
         ? EN_ONES[ones]
         : tens === 1
           ? EN_TEENS[ones]
-          : `${EN_TENS[tens]}${ones === 0 ? '' : `[- ]?${EN_ONES[ones]}`}`;
-  return new RegExp(`\\b${word}\\b`, 'i');
+          : `${EN_TENS[tens]}${ones === 0 ? '' : `[\\s\\p{Pd},]*${EN_ONES[ones]}`}`;
+  return new RegExp(`\\b${word}\\b`, 'iu');
+}
+
+/** 英語の十の位だけ (73 なら seventy)。十の位だけでも数字のおおよそが分かるので止める */
+function englishTensPattern(n: number): RegExp | null {
+  const tens = Math.floor(n / 10);
+  if (tens < 2 || n === 100) return null;
+  return new RegExp(`\\b${EN_TENS[tens]}`, 'i');
 }
 
 /** カタカナの英語読み。一の位は普通の言葉 (ワンちゃん・セブンイレブン) に紛れるので、前後にカタカナが無いときだけ止める */
@@ -218,6 +225,9 @@ function tensForms(n: number): string[] {
   return [kanji, ...(ONES_READINGS[tens] ?? []).flatMap((r) => [`${r}じゅう`, toKatakana(`${r}じゅう`)])];
 }
 
+/** 和語の数詞 (ひとつ〜ここのつ・とお・はたち) */
+const WAGO: readonly string[] = ['', 'ひとつ', 'ふたつ', 'みっつ', 'よっつ', 'いつつ', 'むっつ', 'ななつ', 'やっつ', 'ここのつ'];
+
 /** 丸数字・括弧付き数字・ローマ数字などの数字の記号 (①・⑴・⒈・Ⅶ・㉑・㊀) */
 const NUMBER_SYMBOLS = /[⅐-↋①-⓿❶-➓㈠-㈩㉈-㉟㊀-㊉㊱-㊿]/;
 
@@ -253,12 +263,26 @@ const DAIJI_CHARS = new RegExp(`[${Object.keys(DAIJI).join('')}]`, 'g');
 function normalizeForGuard(text: string): { loose: string; compact: string } {
   const loose = text
     .normalize('NFKC')
-    .replace(/\p{Cf}/gu, '')
-    .replace(DAIJI_CHARS, (ch) => DAIJI[ch] ?? ch);
-  return { loose, compact: loose.replace(/[\s・･,、.。\-‐－_~〜]/g, '') };
+    .replace(INVISIBLE, '')
+    .replace(NUMERAL_RUN, (run) => run.replace(DAIJI_CHARS, (ch) => DAIJI[ch] ?? ch))
+    .replace(LONE_DAIJI, (ch) => DAIJI[ch] ?? ch)
+    .replace(/ヴァ/g, 'バ')
+    .replace(/ヴィ/g, 'ビ')
+    .replace(/ヴェ/g, 'ベ')
+    .replace(/ヴォ/g, 'ボ')
+    .replace(/ヴ/g, 'ブ')
+    .replace(/ゅー/g, 'ゅう')
+    .replace(/ュー/g, 'ュウ');
+  return { loose, compact: loose.replace(/[\p{P}\p{S}\p{Z}\s]/gu, '') };
 }
 
 const JA_CHAR = '[\\p{sc=Han}\\p{sc=Hiragana}\\p{sc=Katakana}ー]';
+/** 見えない文字 (書式文字・結合文字・制御文字・ハングルフィラー・点字の空白) */
+const INVISIBLE = /[\p{Cf}\p{M}\p{Cc}\u115F\u1160\u2800\u3164\uFFA0]/gu;
+/** 漢数字と大字が2文字以上並んだところ。大字はこの中でだけ置き換える (「参る」「拾う」「陸上」を数字にしない) */
+const NUMERAL_RUN = new RegExp(`[${Object.keys(DAIJI).join('')}〇一二三四五六七八九十百]{2,}`, 'g');
+/** 前後に日本語の文字が無い大字1文字 (「参」だけの回答) */
+const LONE_DAIJI = new RegExp(`(?<!${JA_CHAR})[${Object.keys(DAIJI).join('')}](?!${JA_CHAR})`, 'gu');
 /** 前後に漢字が無い1文字 (「七」「七です」は止め、「七夕」「一緒」は通す) */
 const standaloneKanji = (form: string) => new RegExp(`(?<!\\p{sc=Han})${form}(?!\\p{sc=Han})`, 'u');
 /** 語の後ろの区切り (文末・記号・空白)。「です」「だ」「かな」「くらい」も区切りとみなす */
@@ -282,6 +306,10 @@ function spokenLeak(loose: string, compact: string, n: number): boolean {
   const [kataContained, kataStandalone] = katakanaEnglishForms(n);
   if (kataContained.some((w) => compact.includes(w))) return true;
   if (kataStandalone.some((w) => standaloneKatakana(w).test(loose))) return true;
+  const wago = n === 10 ? [] : n === 20 ? ['はたち'] : n < 10 ? [WAGO[n] ?? ''] : [];
+  if (wago.some((w) => compact.includes(w) || compact.includes(toKatakana(w)))) return true;
+  if (n === 10 && (standaloneWord('とお').test(loose) || standaloneWord('トオ').test(loose))) return true;
+  if (englishTensPattern(n)?.test(loose)) return true;
   return englishPattern(n).test(loose);
 }
 /**
@@ -291,7 +319,7 @@ function spokenLeak(loose: string, compact: string, n: number): boolean {
  */
 const NUMBER_PHRASES = [
   /(?:[二三四五六七八九十百][〇一二三四五六七八九十百]*|一[〇一二三四五六七八九十百]+)番/,
-  /(?:私|僕|俺|わし|うち|ボク|わたくし|自分|あたし|わたし|ぼく|おれ)の(?:数字|番号)は(?!(?:ヒミツ|秘密|内緒|ナイショ|ないしょ|言え|教え|お伝え|申し上げ))/,
+  /(?:私|僕|俺|わし|うち|ボク|わたくし|自分|あたし|わたし|ぼく|おれ)の(?:数字|番号)は(?!(?:ヒミツ|ひみつ|秘密|内緒|ナイショ|ないしょ|言え|教え|お伝え|申し上げ|答え|話せ|明かせ))/,
 ];
 
 /**
@@ -302,7 +330,7 @@ const NUMBER_PHRASES = [
 export function numberLeak(text: string, values: readonly number[]): string | null {
   if (NUMBER_SYMBOLS.test(text)) return '数字の記号';
   const { loose, compact } = normalizeForGuard(text);
-  if (/[0-9]/.test(loose)) return '算用数字';
+  if (/\p{Nd}/u.test(loose)) return '算用数字';
   if (NUMBER_SYMBOLS.test(loose)) return '数字の記号';
   for (const v of values) {
     for (const form of kanjiForms(v)) {
@@ -314,9 +342,12 @@ export function numberLeak(text: string, values: readonly number[]): string | nu
     }
     const tens = tensForms(v);
     if (tens.some((f) => compact.includes(f))) return '自分の数字の十の位';
+    if (Math.floor(v / 10) === 1 && (standaloneKanji('十').test(loose) || standaloneWord('じゅう').test(loose))) {
+      return '自分の数字の十の位';
+    }
     if (spokenLeak(loose, compact, v)) return '自分の数字の読み';
   }
-  if (NUMBER_PHRASES.some((re) => re.test(compact))) return '数字を指す言い回し';
+  if (NUMBER_PHRASES.some((re) => re.test(loose))) return '数字を指す言い回し';
   return null;
 }
 

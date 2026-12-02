@@ -266,9 +266,9 @@ try {
   await th.emit('ai:add');
   await until(() => th.state?.aiPlayers.length === 1, 'AI 1人');
   const thAi = th.state.aiPlayers[0].id;
-  await th.emit('settings', { timeLimitMin: 1 });
-  await th.emit('topic:set', { topic: '遅いものの時間切れ' });
-  await th.emit('start');
+  check((await th.emit('settings', { timeLimitMin: 1 })).ok, '制限時間1分を選べる');
+  check((await th.emit('topic:set', { topic: '遅いものの時間切れ' })).ok, 'お題を決められる');
+  check((await th.emit('start')).ok, '人1人 + AI 1人で開始');
   await until(() => th.state.aiPlayers[0]?.hintState === 'running', '遅い例えの呼出');
   check(th.state.itoTimeLeftMs === null, '例えを待つ間は残り時間が出ない (締切を張らない)');
   await sleep(2_000);
