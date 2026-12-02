@@ -60,7 +60,10 @@ await host
   .catch(() => {});
 const guestCandidates = await guest.locator('.topic-candidates li').count();
 const hostCandidates = await host.locator('.topic-candidates li').count();
-check(`ゲストに候補がホストと同じ件数出る (${guestCandidates}/${hostCandidates})`, guestCandidates >= 1 && guestCandidates === hostCandidates);
+check(
+  `ゲストに候補がホストと同じ件数出る (${guestCandidates}/${hostCandidates})`,
+  guestCandidates >= 1 && guestCandidates === hostCandidates,
+);
 check('ゲストの候補は選べない (button が無い)', (await guest.locator('.topic-candidates button').count()) === 0);
 await guest.screenshot({ path: `${out}/03-guest-candidates.png` });
 await host.screenshot({ path: `${out}/04-host-candidates.png` });
@@ -74,9 +77,7 @@ if (hostCandidates < 2) {
   await second.click();
   // 選ぶ前から強調されている候補があるので、選んだ候補の文言を持つ .selected を待つ
   const selectedLoc = guest.locator('.candidate-static.selected', { hasText: secondText });
-  await selectedLoc
-    .waitFor({ timeout: 3000 })
-    .catch(() => {});
+  await selectedLoc.waitFor({ timeout: 3000 }).catch(() => {});
   const selectedText = (
     (await selectedLoc
       .first()
