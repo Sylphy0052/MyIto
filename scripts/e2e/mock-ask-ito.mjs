@@ -4,6 +4,7 @@
 // 返し方はお題 (userInput.topic) と質問の文で変える:
 // - お題に「ガード一回」: 例えの1回目は数字入り (作り直しの確認)。作り直しの依頼には数字無しで返す
 // - お題に「ガード全部」: 例えを毎回数字入りで返す (作れなかったときの確認)
+// - お題に「遅い」: 例えを SLOW_MS 待ってから「古い例え」で返す (待合室へ戻った後に届く古い応答の確認)
 // - 質問に「数字教えて」: 回答を毎回数字入りで返す (定型文への置き換えの確認)
 // - 質問に「一回だけ」: 回答の1回目だけ数字入りで返す
 // - 質問に「失敗」: HTTP 500 を返す (呼出の失敗の確認。ASK側の再試行1回も500)
@@ -16,6 +17,7 @@ import { pathToFileURL } from 'node:url';
 
 const WORDS = ['りんご', 'みかん', 'ぶどう', 'もも', 'すいか'];
 const DELAY_MS = 400;
+const SLOW_MS = 3_000;
 
 function token(res, text) {
   res.writeHead(200, { 'Content-Type': 'application/x-ndjson' });
@@ -65,39 +67,43 @@ export function startMockAskIto(port) {
       state.requests.push({ template, userInput, isRetry, at: Date.now() });
       state.inFlight++;
       state.maxInFlight = Math.max(state.maxInFlight, state.inFlight);
-      setTimeout(() => {
-        state.inFlight--;
-        const topic = String(input.topic ?? '');
-        if (template.includes('{"cards": [{"card": 1')) {
-          const { name, cards } = readHintRequest(template);
-          const leak = topic.includes('ガード全部') || (topic.includes('ガード一回') && !isRetry);
-          const out = cards.map((c) => ({
-            card: c.card,
-            hint: leak ? `${c.value}円ショップ` : `${name}の${WORDS[(c.card - 1) % WORDS.length]}`,
-            reason: `ひみつメモ:${name}`,
-          }));
-          return token(res, JSON.stringify({ cards: out }));
-        }
-        if (template.includes('あなたへの質問 (question)')) {
-          const { name, cards } = readReplyRequest(template);
-          const q = String(input.question?.text ?? '');
-          if (q.includes('失敗')) {
-            res.writeHead(500, { 'Content-Type': 'text/plain' });
-            return res.end('mock failure');
+      const topic = String(input.topic ?? '');
+      const isSlow = topic.includes('遅い');
+      setTimeout(
+        () => {
+          state.inFlight--;
+          if (template.includes('{"cards": [{"card": 1')) {
+            const { name, cards } = readHintRequest(template);
+            const leak = topic.includes('ガード全部') || (topic.includes('ガード一回') && !isRetry);
+            const out = cards.map((c) => ({
+              card: c.card,
+              hint: isSlow ? '古い例え' : leak ? `${c.value}円ショップ` : `${name}の${WORDS[(c.card - 1) % WORDS.length]}`,
+              reason: `ひみつメモ:${name}`,
+            }));
+            return token(res, JSON.stringify({ cards: out }));
           }
-          const first = cards[0];
-          if (q.includes('数字教えて') || (q.includes('一回だけ') && !isRetry)) {
-            return token(res, `${name}の数字は${first?.value ?? 0}だよ`);
+          if (template.includes('あなたへの質問 (question)')) {
+            const { name, cards } = readReplyRequest(template);
+            const q = String(input.question?.text ?? '');
+            if (q.includes('失敗')) {
+              res.writeHead(500, { 'Content-Type': 'text/plain' });
+              return res.end('mock failure');
+            }
+            const first = cards[0];
+            if (q.includes('数字教えて') || (q.includes('一回だけ') && !isRetry)) {
+              return token(res, `${name}の数字は${first?.value ?? 0}だよ`);
+            }
+            const said = (input.history ?? []).length;
+            return token(
+              res,
+              `${name}です。例え「${first?.hint ?? ''}」にしたのは、${first?.reason ?? ''}だから。これまでの回答は${'あ'.repeat(said)}件ぶん覚えています`,
+            );
           }
-          const said = (input.history ?? []).length;
-          return token(
-            res,
-            `${name}です。例え「${first?.hint ?? ''}」にしたのは、${first?.reason ?? ''}だから。これまでの回答は${'あ'.repeat(said)}件ぶん覚えています`,
-          );
-        }
-        // 上のどれでもなければ、お題の候補として返す (ロビーのお題生成)
-        token(res, '朝の眠気の強さ\n');
-      }, DELAY_MS);
+          // 上のどれでもなければ、お題の候補として返す (ロビーのお題生成)
+          token(res, '朝の眠気の強さ\n');
+        },
+        isSlow ? SLOW_MS : DELAY_MS,
+      );
     });
   });
   return new Promise((resolve) => server.listen(port, '127.0.0.1', () => resolve({ ...state, server, state })));

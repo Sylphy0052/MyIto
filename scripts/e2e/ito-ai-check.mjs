@@ -230,6 +230,33 @@ try {
   check(placedEmpty.ok && (await host.emit('open')).ok, '例えが空のままでも公開できる');
   await until(() => host.state.phase === 'result', '結果', 30_000);
 
+  // ---- 例えを待つ間に待合室へ戻って開始し直すと、古い応答は捨てられ、新しいラウンドを塞がない ----
+  // 上のルームは1ルームの回数枠 (1分に20回) を使い切りかけているので、新しいルームで見る
+  const rh = client('restart');
+  await rh.ready;
+  await rh.emit('create', { name: '開始し直し' });
+  await rh.emit('ai:add');
+  await rh.emit('ai:add');
+  await until(() => rh.state?.aiPlayers.length === 2, 'AI 2人');
+  const rhAis = rh.state.aiPlayers.map((a) => a.id);
+  await rh.emit('topic:set', { topic: '遅いものの強さ' });
+  await rh.emit('start');
+  await until(() => rh.state.aiPlayers.some((a) => a.hintState === 'running'), '遅い例えの呼出');
+  check((await rh.emit('lobby')).ok, '例えを待っている間に待合室へ戻れる');
+  await rh.emit('topic:set', { topic: '普通の強さ' });
+  const restartAt = Date.now();
+  await rh.emit('start');
+  await until(() => allHintsSettled(rh.state), '開始し直した後の例え');
+  const restartMs = Date.now() - restartAt;
+  check(restartMs < 2_500, `開始し直した後の例えは、古い呼出の終わりを待たずに揃う (${restartMs}ms、古い呼出は3000ms)`);
+  await sleep(3_500);
+  const aiHints = rh.state.cards.filter((c) => rhAis.includes(c.ownerId)).map((c) => c.hint);
+  check(
+    aiHints.length > 0 && aiHints.every((h) => h && h !== '古い例え') && rh.state.aiPlayers.every((a) => a.hintState === 'done'),
+    `古いラウンドの応答は新しいラウンドの例えに混ざらない (${aiHints.join(' / ')})`,
+  );
+  rh.s.close();
+
   // ---- 人が全員抜けたとき ----
   if (withSweep) {
     const h = client('sweep');
