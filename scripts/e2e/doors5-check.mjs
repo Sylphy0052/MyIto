@@ -178,13 +178,15 @@ check(
 );
 check('承認前の提案はGMの列に届かない', (await gm.locator('.reply-button').count()) === 0);
 check(
-  '回数を超える4件目は出せない',
+  '回数を超える4件目を出すとストックの注意書きが出て、本人が取り消せる',
   await (async () => {
-    await rd.getByRole('radio', { name: '質問' }).click();
-    await rd.locator('.proposal-form input').first().fill('4件目');
-    const disabled = await rd.locator('.proposal-form').getByRole('button', { name: '提案' }).isDisabled();
-    await rd.locator('.proposal-form input').first().fill('');
-    return disabled || (await text(rd)).includes('残り回数');
+    await propose(rd, 'question', '4件目');
+    const noted = await until(rd.getByText('残り回数を超えてストックしています').first().waitFor({ timeout: 5000 }));
+    // 注意書きが出なくても、後続のcheckへ4件目を残さないよう取り消す。取り消した提案は履歴にも残るので、処理中の提案 (.active-list) から消えたかを見る
+    const active = rd.locator('.active-list li', { hasText: '4件目' });
+    const clicked = await until(active.getByRole('button', { name: '取り消し' }).click({ timeout: 5000 }));
+    const gone = clicked && (await until(active.first().waitFor({ state: 'detached', timeout: 5000 })));
+    return noted && gone;
   })(),
 );
 // q1: 3人中1人だけOK → 札は 1/3 でGMには届かない。OK済みの人にOKボタンは出ない

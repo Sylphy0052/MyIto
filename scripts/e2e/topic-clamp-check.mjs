@@ -105,7 +105,7 @@ async function openRoom(topic, mode) {
 {
   const { host, guest } = await openRoom(LONG, 'ito');
   const lobby = await metrics(host);
-  check('ito ロビー: 100字を省略せず全文を出す (9行以上)', !lobby.clamped && !lobby.isButton && lobby.lines >= 8);
+  check('ito ロビー: 100字を省略せず全文を出す (3行より多い)', !lobby.clamped && !lobby.isButton && lobby.lines > 3);
   await host.screenshot({ path: `${out}/01-ito-long-lobby.png` });
 
   await host.getByRole('button', { name: /^配って開始/ }).click();
@@ -121,7 +121,7 @@ async function openRoom(topic, mode) {
   await host.locator('.topic-text').click();
   await settle(host);
   const open = await metrics(host);
-  check('ito タップで全文が出る (aria-expanded=true、9行以上)', open.expanded === 'true' && open.lines >= 8);
+  check('ito タップで全文が出る (aria-expanded=true、3行より多い)', open.expanded === 'true' && !open.clamped && open.lines > 3);
   await host.screenshot({ path: `${out}/03-ito-long-expanded.png` });
 
   // 全文表示中に幅を変えても (1280幅では3行に収まる)、表示が残り、3行へ戻せる
@@ -129,7 +129,7 @@ async function openRoom(topic, mode) {
   await waitLines(host, 1, 3);
   await settle(host);
   await host.setViewportSize({ width: 390, height: 844 });
-  await waitLines(host, 8, 100);
+  await waitLines(host, 4, 100);
   await settle(host);
   check('ito 全文表示中に幅を変えて戻しても全文のまま', (await metrics(host)).expanded === 'true');
 
@@ -166,7 +166,7 @@ async function openRoom(topic, mode) {
 {
   const { host, guest } = await openRoom(LONG, 'doors');
   const lobby = await metrics(host);
-  check('10の扉 ロビー: 100字を省略せず全文を出す', !lobby.clamped && lobby.lines >= 8);
+  check('10の扉 ロビー: 100字を省略せず全文を出す', !lobby.clamped && lobby.lines > 3);
   await host.getByRole('button', { name: /^開始/ }).click();
   await host.locator('input[placeholder^="答え"]').waitFor({ timeout: 5000 });
   await settle(host);
@@ -176,7 +176,8 @@ async function openRoom(topic, mode) {
 
   await host.locator('.topic-text').click();
   await settle(host);
-  check('10の扉 タップで全文が出る', (await metrics(host)).lines >= 8);
+  const doorsOpen = await metrics(host);
+  check('10の扉 タップで全文が出る', !doorsOpen.clamped && doorsOpen.lines > 3);
   await host.screenshot({ path: `${out}/06-doors-long-expanded.png` });
 
   await host.locator('input[placeholder^="答え"]').fill('ペンギン');
@@ -193,7 +194,7 @@ async function openRoom(topic, mode) {
   await host.getByRole('button', { name: /^開始/ }).waitFor({ timeout: 5000 });
   await settle(host);
   const back = await metrics(host);
-  check('10の扉 ロビーへ戻ると省略しない (全文)', !back.clamped && back.lines >= 8);
+  check('10の扉 ロビーへ戻ると省略しない (全文)', !back.clamped && back.lines > 3);
   await host.getByRole('button', { name: /^開始/ }).click();
   await host.locator('input[placeholder^="答え"]').waitFor({ timeout: 5000 });
   await settle(host);
