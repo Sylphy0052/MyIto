@@ -587,7 +587,11 @@ async function call(kind: AiCallTag['kind'], roomCode: string, template: string,
     const limited = acquireAiSlot('player', roomCode);
     if (limited) throw new AiLimitError(limited);
     try {
-      const { message } = await askChat(template, JSON.stringify(data), ASK_MODEL, signal, { room: roomCode, kind });
+      const { message } = await askChat(template, JSON.stringify(data), {
+        model: ASK_MODEL,
+        signal,
+        tag: { room: roomCode, kind },
+      });
       return message;
     } catch (e) {
       if (!(e instanceof AiLimitError) || i >= AI_LIMIT_RETRIES) throw e;

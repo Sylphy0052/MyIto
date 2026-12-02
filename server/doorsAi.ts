@@ -99,7 +99,11 @@ function text(value: unknown, max: number): string {
 async function call(kind: AiCallTag['kind'], roomCode: string, model: DoorsAiModel, template: string, data: unknown): Promise<string> {
   const limited = acquireAiSlot('doors', roomCode);
   if (limited) throw new AiLimitError(limited);
-  const { message } = await askChat(template, JSON.stringify(data), model, roomAiSignal(roomCode), { room: roomCode, kind });
+  const { message } = await askChat(template, JSON.stringify(data), {
+    model,
+    signal: roomAiSignal(roomCode),
+    tag: { room: roomCode, kind },
+  });
   return message;
 }
 

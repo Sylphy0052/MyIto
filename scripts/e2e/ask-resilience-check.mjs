@@ -43,7 +43,7 @@ process.env.ASK_API_URL = `http://127.0.0.1:${server.address().port}`;
 process.env.ASK_API_KEY = 'k';
 process.env.ASK_PROJECT_ID = '1';
 const ai = await import('../../server/ai.ts');
-const ask = (signal) => ai.askChat('t', 'u', 'm', signal);
+const ask = (signal) => ai.askChat('t', 'u', { model: 'm', signal });
 const reset = (m) => {
   hits.length = 0;
   mode = m;

@@ -16,6 +16,8 @@ const MAX_FILE_BYTES = 256 * 1024 * 1024;
 export type LogFields = Record<string, unknown>;
 
 let lastWarnAt = 0;
+/** 間引いて出さなかった警告の数。次に出す警告に添え、散発の失敗も数で分かるようにする */
+let suppressedWarns = 0;
 let preparedDir: string | null = null;
 /** 書き込み中のファイルと、その大きさ (バイト) */
 let currentFile = '';
@@ -54,9 +56,14 @@ function jstDate(now: number): string {
 /** 記録まわりの失敗を出す。broadcast のたびに同じ失敗を連発しないよう、1分に1回に間引く */
 export function warnGameLog(what: string, e: unknown): void {
   const now = Date.now();
-  if (now - lastWarnAt < WARN_INTERVAL_MS) return;
+  if (now - lastWarnAt < WARN_INTERVAL_MS) {
+    suppressedWarns++;
+    return;
+  }
   lastWarnAt = now;
-  console.error(`[gameLog] ${what}:`, e instanceof Error ? e.message : String(e));
+  const skipped = suppressedWarns > 0 ? ` (前の警告の後に${suppressedWarns}件を省略)` : '';
+  suppressedWarns = 0;
+  console.error(`[gameLog] ${what}${skipped}:`, e instanceof Error ? e.message : String(e));
 }
 
 function warn(e: unknown): void {

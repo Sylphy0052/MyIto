@@ -228,6 +228,10 @@ function logDoors(room: Room, t: Track, prev: Phase, cur: Phase): void {
     gameLog('doors:end', room.code, doorsSnapshot(room, round, t));
   } else if (cur === 'lobby' && prev === 'doors-setup') {
     // AI GM が答えを決められずロビーへ戻った
-    gameLog('doors:end', room.code, { ...doorsSnapshot(room, round, t), outcome: 'aborted', abortReason: 'setup-failed' });
+    gameLog('doors:end', room.code, {
+      ...doorsSnapshot(room, round, t),
+      outcome: 'aborted',
+      abortReason: 'setup-failed',
+    });
   }
 }
