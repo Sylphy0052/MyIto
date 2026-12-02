@@ -139,7 +139,7 @@ export async function generateSecretAnswer(
   throw new Error(`AI could not pick an answer (${lastProblem})`);
 }
 
-/** 質問に5段階で正直に答える。JSON が読めない・5段階に当たらないときは unknown */
+/** 質問に5段階で正直に答える。JSON が読めない・5段階に当たらないときは throw (呼び出し側の failAi でホストが再試行) */
 export async function answerQuestion(
   roomCode: string,
   model: DoorsAiModel,
@@ -149,15 +149,16 @@ export async function answerQuestion(
 ): Promise<QuestionReply> {
   const obj = parseObject(await call(roomCode, model, questionTemplate(secret), { question, history }));
   const rating = obj?.rating;
-  return QUESTION_REPLIES.includes(rating as never) ? (rating as QuestionReply) : 'unknown';
+  if (!QUESTION_REPLIES.includes(rating as never)) throw new Error('AI answer could not be parsed');
+  return rating as QuestionReply;
 }
 
-/** 解答を判定する。出力が3つのどれでもなければ wrong */
+/** 解答を判定する。出力が3つのどれでもなければ throw (不正解にしない) */
 export async function judgeGuess(roomCode: string, model: DoorsAiModel, secret: SecretAnswer, guess: string): Promise<Judgement> {
   const obj = parseObject(await call(roomCode, model, guessTemplate(secret), { guess }));
   const verdict = obj?.verdict;
   if (verdict !== 'correct' && verdict !== 'close' && verdict !== 'wrong') {
-    return { verdict: 'wrong', reason: '判定を読み取れなかったため不正解として扱いました' };
+    throw new Error('AI judgement could not be parsed');
   }
   const reason = text(obj?.reason, MAX_REASON_CHARS);
   return { verdict, reason: looksUnsafe(reason) ? '' : reason };

@@ -179,7 +179,7 @@ class ItoEngine implements GameEngine {
   /** 左から1枚ずつめくる */
   open(intervalMs: number, onStep: () => void): void {
     const room = this.room;
-    this.stopDeadline();
+    this.stopTimers();
     room.phase = 'revealing';
     room.revealed = 0;
     this.revealTimer = setInterval(() => {
@@ -341,7 +341,8 @@ export class Room {
     const p = this.players.find((x) => x.id === playerId);
     if (!p) return;
     p.connected = connected;
-    p.awaySince = connected ? null : Date.now();
+    // 切断中に再度呼ばれても猶予の起点を延ばさない
+    p.awaySince = connected ? null : (p.awaySince ?? Date.now());
     this.refreshDoors();
   }
 
@@ -575,7 +576,7 @@ export class Room {
     if (this.phase !== 'lobby') throw new GameError('すでに始まっています');
     if (this.aiBusy) throw new GameError('AIがお題を考え中です');
     const seated = this.players.filter((p) => p.connected);
-    if (seated.length < this.engine.minPlayers()) throw new GameError('2人以上で始めてください');
+    if (seated.length < this.engine.minPlayers()) throw new GameError(`${this.engine.minPlayers()}人以上で始めてください`);
     if (seated.length > LIMITS.maxPlayers) throw new GameError(`${LIMITS.maxPlayers}人以下で始めてください`);
     this.topicSuggestions = [];
     this.lastSuggestAt.clear();
@@ -602,6 +603,10 @@ export class Room {
 
   /** AI GMが決めた答えを確定し、次のラウンドで避けられるよう覚える */
   setAiAnswer(round: DoorsRound, answer: string, memo: string): void {
+    if (this.doors !== round || round.phase !== 'doors-setup') {
+      round.endAiAnswer();
+      return;
+    }
     round.setAiAnswer(answer, memo);
     this.aiAnswers = [...this.aiAnswers, answer].slice(-AI_ANSWER_MEMORY);
     this.phase = round.phase;

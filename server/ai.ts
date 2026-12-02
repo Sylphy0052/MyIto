@@ -172,6 +172,10 @@ function buildUserInput(genre: string): string {
 function normalizeTopic(line: string): string | null {
   // 指示に反して付いた番号や箇条書きの記号も外す
   const topic = line
+    // 制御文字・ゼロ幅文字などの書式文字は表示を崩すので除く
+    .replace(/\t/g, ' ')
+    // ZWJ は絵文字の結合に使うので残す
+    .replace(/[\p{Cc}\p{Cf}]/gu, (c) => (c === '\u200d' ? c : ''))
     .trim()
     // 「1.5倍」「2、3人」の数字は残すため、記号の直後が数字なら番号とみなさない
     .replace(/^(?:\d+[.)．、](?!\d)|[-・*●])\s*/, '')
