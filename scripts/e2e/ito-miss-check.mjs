@@ -37,10 +37,7 @@ async function enter(page, name, code) {
 
 // 1ラウンド進めて結果画面まで行く。置き方は 'desc' (全部ずれる) か 'asc' (ずれなし)
 async function playRound(host, players, perPlayer, order) {
-  await host
-    .locator('.field-row', { hasText: '1人あたりの枚数' })
-    .locator('select')
-    .selectOption(String(perPlayer));
+  await host.locator('.field-row', { hasText: '1人あたりの枚数' }).locator('select').selectOption(String(perPlayer));
   await host.getByRole('button', { name: /^配って開始/ }).click();
   for (const p of players) await p.getByPlaceholder('例えを書く').first().waitFor({ timeout: 10000 });
   for (const p of players) {
@@ -78,12 +75,18 @@ try {
     check(`1枚ずつ・大きい順: ${names[i]}に2行出る`, (await p.locator('.ito-misses li').count()) === 2);
   }
   check('1枚ずつ・大きい順: 「残り」ボタンが出ない', (await host.getByRole('button', { name: /^残り/ }).count()) === 0);
-  check('一覧が「次のラウンドへ」ボタンの後ろにある', await host.evaluate(() => {
-    const btn = document.querySelector('.result .primary');
-    const list = document.querySelector('.ito-misses');
-    return !!btn && !!list && !!(btn.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING);
-  }));
-  check('1行目に「と逆:」と名前・数字・例えが入る', /と逆: .*「例え1」/.test((await host.locator('.ito-misses li').first().textContent()) ?? ''));
+  check(
+    '一覧が「次のラウンドへ」ボタンの後ろにある',
+    await host.evaluate(() => {
+      const btn = document.querySelector('.result .primary');
+      const list = document.querySelector('.ito-misses');
+      return !!btn && !!list && !!(btn.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING);
+    }),
+  );
+  check(
+    '1行目に「と逆:」と名前・数字・例えが入る',
+    /と逆: .*「例え1」/.test((await host.locator('.ito-misses li').first().textContent()) ?? ''),
+  );
   check('390pxで横あふれしない', !(await overflow(host)));
   await host.locator('.result').screenshot({ path: `${out}/miss-1card.png` });
   await backToLobby();
