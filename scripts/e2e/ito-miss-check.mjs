@@ -22,6 +22,13 @@ const MISS_ROWS = CARDS - 1;
 async function newClient() {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' });
   const page = await ctx.newPage();
+  // 例えの送信 (socketの'hint'イベント) を数える。送信完了の待ちに使う
+  page.hintsSent = 0;
+  page.on('websocket', (ws) =>
+    ws.on('framesent', (f) => {
+      if (typeof f.payload === 'string' && f.payload.includes('"hint"')) page.hintsSent++;
+    }),
+  );
   return page;
 }
 async function enter(page, name, code) {
@@ -43,10 +50,15 @@ async function playRound(host, players, perPlayer, order) {
   for (const p of players) {
     const boxes = p.getByPlaceholder('例えを書く');
     const n = await boxes.count();
+    const before = p.hintsSent;
     for (let i = 0; i < n; i++) await boxes.nth(i).fill(`例え${i + 1}`);
+    // 例えは入力が止まって400ms後にサーバへ送られる。n枚分の送信を観測するまで待つ
+    const deadline = Date.now() + 10000;
+    while (p.hintsSent - before < n) {
+      if (Date.now() > deadline) throw new Error(`例えの送信を観測できなかった (${p.hintsSent - before}/${n})`);
+      await p.waitForTimeout(50);
+    }
   }
-  // 例えは入力が止まって400ms後にサーバへ送られる。送り終わるまで待つ
-  await host.waitForTimeout(800);
   await placeAll(players, order);
   await host.getByRole('button', { name: /^オープン/ }).click();
   await host.locator('.result').waitFor({ timeout: 30000 });
