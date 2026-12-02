@@ -483,7 +483,10 @@ io.on('connection', (socket: GameSocket) => {
       });
     }
     if (countUnplayedRoomsBy(limitKey) >= MAX_UNPLAYED_ROOMS_PER_KEY) {
-      return ack({ ok: false, error: '始まっていないルームが多すぎます。作ったルームで遊ぶか、数分待ってください' });
+      return ack({
+        ok: false,
+        error: '始まっていないルームが多すぎます。作ったルームで遊び始めるか、使わないルームから全員が抜けて数分待ってください',
+      });
     }
     if (rooms.size >= MAX_ROOMS) return ack({ ok: false, error: 'ルーム数が上限です。既存のルームに入ってください' });
     let code: string;
