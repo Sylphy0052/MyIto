@@ -6,7 +6,8 @@ import { DEAL_INTERVAL_S } from './dealTiming';
 import { ChunkErrorBoundary, GameLoading, lazyGame } from './lazyGame';
 import { copyText } from './copyText';
 import { HowToButton } from './HowTo';
-import { isPerfectOrder } from './bgm';
+import { ItoMisses } from './ItoMisses';
+import { isPerfectOrder } from '../../shared/itoOrder';
 
 const Board = lazyGame(() => import('./Board').then((m) => ({ default: m.Board })));
 const Doors = lazyGame(() => import('./Doors').then((m) => ({ default: m.Doors })));
@@ -87,6 +88,10 @@ export function RoomScreen({ view, act, onLeave, connected }: Props) {
   const isPerfect = useMemo(() => {
     return view.phase === 'result' && isPerfectOrder(view);
   }, [view]);
+  const resultRow = useMemo(() => {
+    const byId = new Map(view.cards.map((c) => [c.id, c]));
+    return view.order.flatMap((id) => byId.get(id) ?? []);
+  }, [view.cards, view.order]);
   // 配りと紙吹雪は、その場で段階が進んだときだけ演出する。リロード・再接続・途中参加では出さない
   const [flow, setFlow] = useState({ phase: view.phase, isDealing: false, isJustFinished: false });
   if (flow.phase !== view.phase) {
@@ -290,6 +295,7 @@ export function RoomScreen({ view, act, onLeave, connected }: Props) {
             ) : (
               <p className="muted">ホストが次のラウンドを始めるのを待っています</p>
             )}
+            {!isPerfect && <ItoMisses row={resultRow} nameOf={nameOf} />}
           </m.section>
         )}
       </fieldset>

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { m } from 'motion/react';
-import { isReadyToOpen, type CardView, type RoomView } from '../../shared/types';
+import { isReadyToOpen, type RoomView } from '../../shared/types';
+import { verdictAt } from '../../shared/itoOrder';
 import { Card } from './Card';
 import { DEAL_INTERVAL_S } from './dealTiming';
 import { ItoTimeLeft } from './GameTime';
@@ -37,12 +38,6 @@ interface Drag {
 const DRAG_THRESHOLD_PX = 6;
 const ROW_MARGIN_PX = 40;
 const LAYOUT_TRANSITION = { type: 'spring', stiffness: 500, damping: 40 } as const;
-
-/** めくった位置 i の正誤。左隣より大きければ正しい */
-function verdictAt(row: CardView[], i: number): boolean {
-  if (i === 0) return true;
-  return (row[i]!.value ?? 0) > (row[i - 1]!.value ?? 0);
-}
 
 function contains(rect: DOMRect, x: number, y: number, margin = 0): boolean {
   return x >= rect.left - margin && x <= rect.right + margin && y >= rect.top - margin && y <= rect.bottom + margin;
