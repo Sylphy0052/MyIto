@@ -133,6 +133,13 @@ export function Board({ view, isHost, nameOf, act, onHint, isDealing }: Props) {
   const isDragging = drag !== null;
   useEffect(() => {
     if (!isDragging) return;
+    // 列から戻すときの戻し先の欄。自分のカードは自分の手札欄、AIのカードはAIの手札欄、ほかの人のカードは無し
+    const returnTargetOf = (cardId: string): HTMLDivElement | null => {
+      const { byId: cards, you, aiIds: ais } = latest.current;
+      const owner = cards.get(cardId)?.ownerId ?? '';
+      if (owner === you) return handRef.current;
+      return ais.has(owner) ? aiHandRef.current : null;
+    };
     const onMove = (e: PointerEvent) => {
       const d = dragRef.current;
       if (!d || e.pointerId !== d.pointerId) return;
@@ -147,7 +154,7 @@ export function Board({ view, isHost, nameOf, act, onHint, isDealing }: Props) {
         y: e.clientY,
         isMoving,
         insertAt: rowRef.current ? findInsertIndex(rowRef.current, d.cardId, e.clientX, e.clientY) : null,
-        isOverHand: isOver(handRef.current, e.clientX, e.clientY) || isOver(aiHandRef.current, e.clientX, e.clientY),
+        isOverHand: isOver(returnTargetOf(d.cardId), e.clientX, e.clientY),
       });
     };
     const onUp = (e: PointerEvent) => {
@@ -242,6 +249,10 @@ export function Board({ view, isHost, nameOf, act, onHint, isDealing }: Props) {
 
   const draggedCard = movingId ? byId.get(movingId) : undefined;
   const isUnplaceTarget = !!drag?.isMoving && drag.isOverHand && drag.from === 'row';
+  // 戻し先の欄だけを光らせる (自分のカードは自分の手札欄、AIのカードはAIの手札欄)
+  const draggedOwner = drag ? (byId.get(drag.cardId)?.ownerId ?? '') : '';
+  const isMyHandTarget = isUnplaceTarget && draggedOwner === view.you;
+  const isAiHandTarget = isUnplaceTarget && aiIds.has(draggedOwner);
 
   return (
     <div className="board">
@@ -288,7 +299,7 @@ export function Board({ view, isHost, nameOf, act, onHint, isDealing }: Props) {
           <h3>
             自分のカード <span className="muted">(例えはめくるまで書き換えられる)</span>
           </h3>
-          <div ref={handRef} className={`hand ${isUnplaceTarget ? 'drop-active' : ''}`}>
+          <div ref={handRef} className={`hand ${isMyHandTarget ? 'drop-active' : ''}`}>
             {myCards.map((c, i) => {
               const isInHand = c.state === 'hand';
               return (
@@ -341,7 +352,7 @@ export function Board({ view, isHost, nameOf, act, onHint, isDealing }: Props) {
                 </button>
               </p>
             ))}
-          <div ref={aiHandRef} className={`hand ${isUnplaceTarget ? 'drop-active' : ''}`}>
+          <div ref={aiHandRef} className={`hand ${isAiHandTarget ? 'drop-active' : ''}`}>
             {aiHandCards.map((c) => {
               const ai = view.aiPlayers.find((a) => a.id === c.ownerId);
               return (
