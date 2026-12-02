@@ -3,9 +3,13 @@ import type { CardView, RoomView } from '../../shared/types';
 
 /** 通話で共有する用のテキスト。画面の答え合わせと同じ内容 (お題・設定・並び・OK/NG・ずれたカード) */
 export function itoShareText(view: RoomView, row: readonly CardView[], isPerfect: boolean, nameOf: (id: string) => string): string {
-  const describe = (card: CardView) => `${nameOf(card.ownerId)} ${card.value}「${card.hint || '(例えなし)'}」`;
+  const hintOf = (card: CardView) => `「${card.hint || '(例えなし)'}」`;
+  const describe = (card: CardView) => `${nameOf(card.ownerId)} ${card.value}${hintOf(card)}`;
   const limit = view.itoTimeLimitMin > 0 ? [`制限時間: ${view.itoTimeLimitMin}分`] : [];
-  const lines = row.map((card, i) => `${i + 1}. ${card.value} ${nameOf(card.ownerId)}「${card.hint || '(例えなし)'}」 ${verdictAt(row, i) ? 'OK' : 'NG'}`);
+  const lines = row.map((card, i) => {
+    const verdict = verdictAt(row, i) ? 'OK' : 'NG';
+    return `${i + 1}. ${card.value} ${nameOf(card.ownerId)}${hintOf(card)} ${verdict}`;
+  });
   const misses = findMisses(row).map(
     (miss) => `- ${describe(row[miss.card]!)}と逆: ${miss.partners.map((p) => describe(row[p]!)).join('、')}`,
   );

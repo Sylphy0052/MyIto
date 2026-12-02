@@ -126,9 +126,9 @@ export function RoomScreen({ view, act, onLeave, connected }: Props) {
     };
   }, [isPerfect, flow.isJustFinished]);
   const inviteUrl = `${location.origin}/?room=${view.code}&k=${encodeURIComponent(view.joinKey)}`;
-  const { isCopied, copy } = useCopiedFlag();
+  const { isCopied: isInviteCopied, copy: copyInviteText } = useCopiedFlag();
   const { isCopied: isResultCopied, copy: copyResult } = useCopiedFlag();
-  const copyInvite = () => copy(inviteUrl, '招待URL');
+  const copyInvite = () => copyInviteText(inviteUrl, '招待URL');
 
   return (
     <div className="room">
@@ -154,17 +154,17 @@ export function RoomScreen({ view, act, onLeave, connected }: Props) {
               </m.span>
             ))}
           </strong>
-          <button className={`small copy-button ${isCopied ? 'copied' : ''}`} onClick={() => void copyInvite()}>
+          <button className={`small copy-button ${isInviteCopied ? 'copied' : ''}`} onClick={() => void copyInvite()}>
             <AnimatePresence mode="wait" initial={false}>
               <m.span
-                key={isCopied ? 'done' : 'idle'}
+                key={isInviteCopied ? 'done' : 'idle'}
                 className="copy-label"
                 initial={{ opacity: 0, y: 6 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -6 }}
                 transition={{ duration: 0.15 }}
               >
-                {isCopied ? 'コピーしました' : '招待URLをコピー'}
+                {isInviteCopied ? 'コピーしました' : '招待URLをコピー'}
               </m.span>
             </AnimatePresence>
           </button>
