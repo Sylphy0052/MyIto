@@ -51,11 +51,16 @@ function jstDate(now: number): string {
   return new Date(now + JST_OFFSET_MS).toISOString().slice(0, 10);
 }
 
-function warn(e: unknown): void {
+/** 記録まわりの失敗を出す。broadcast のたびに同じ失敗を連発しないよう、1分に1回に間引く */
+export function warnGameLog(what: string, e: unknown): void {
   const now = Date.now();
   if (now - lastWarnAt < WARN_INTERVAL_MS) return;
   lastWarnAt = now;
-  console.error('[gameLog] 記録を書けませんでした:', e instanceof Error ? e.message : String(e));
+  console.error(`[gameLog] ${what}:`, e instanceof Error ? e.message : String(e));
+}
+
+function warn(e: unknown): void {
+  warnGameLog('記録を書けませんでした', e);
 }
 
 /**
@@ -89,7 +94,8 @@ export function gameLog(ev: string, room: string | undefined, fields: LogFields 
     appendFileSync(file, line, { mode: 0o600 });
     currentBytes += bytes;
   } catch (e) {
-    preparedDir = null;
+    // 置き場所が消えたときだけ作り直す。権限やディスク満杯では毎回 mkdir しても直らない
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') preparedDir = null;
     warn(e);
   }
 }

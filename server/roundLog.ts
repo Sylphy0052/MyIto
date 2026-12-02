@@ -2,7 +2,7 @@ import { findMisses } from '../shared/itoOrder';
 import type { Phase } from '../shared/types';
 import { AI_GM_ID, type DoorsRound } from './doors';
 import type { Room } from './game';
-import { gameLog, isGameLogEnabled } from './gameLog';
+import { gameLog, isGameLogEnabled, warnGameLog } from './gameLog';
 
 /**
  * 節目 (ito・10の扉の開始と終わり、ホスト交代) の記録。
@@ -127,7 +127,7 @@ export function roundSnapshot(room: Room): Record<string, unknown> | null {
     const round = room.doors;
     if (round?.isRunning) return { mode: 'doors', ...doorsSnapshot(room, round, t) };
   } catch (e) {
-    console.error('[gameLog] ラウンドの中身を取れませんでした:', e instanceof Error ? e.message : String(e));
+    warnGameLog('ラウンドの中身を取れませんでした', e);
   }
   return null;
 }
@@ -139,7 +139,7 @@ export function logRoomChange(room: Room): void {
   try {
     logRoomChangeUnsafe(room);
   } catch (e) {
-    console.error('[gameLog] 節目を記録できませんでした:', e instanceof Error ? e.message : String(e));
+    warnGameLog('節目を記録できませんでした', e);
   }
 }
 
@@ -168,7 +168,11 @@ function logRoomChangeUnsafe(room: Room): void {
     logIto(room, t, prev, cur);
     logDoors(room, t, prev, cur);
 
-    if (room.mode === 'ito' && ITO_PHASES.includes(cur)) t.ito = itoSnapshot(room, t);
+    if (room.mode === 'ito' && ITO_PHASES.includes(cur)) {
+      // 取れなかったときに前の中身で結果を書かないよう、先に空にする
+      t.ito = null;
+      t.ito = itoSnapshot(room, t);
+    }
   } finally {
     t.phase = cur;
   }
