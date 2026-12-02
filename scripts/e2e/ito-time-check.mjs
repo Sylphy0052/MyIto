@@ -2,9 +2,11 @@
 // サーバは `DOORS_MINUTE_MS=6000` で起動する (1分を6秒に縮める)
 // 流れ: ホストが制限1分を選ぶ → ゲストは変えられない → 開始 → 残り時間が全員に出る
 //       → ホストだけ置く → 時間切れでゲストのカードが右端へ自動で置かれ、noticeが出て、めくりが終わる
+//       続けて、切断者あり・締切前のオープン・制限なし・設定の不正値 (socketで直接送る) を確かめる
 // 使い方: node ito-time-check.mjs <base URL> <screenshot dir>
 import { launchChrome } from './lib.mjs';
 import { mkdirSync } from 'node:fs';
+import { io } from 'socket.io-client';
 
 const base = process.argv[2] ?? 'http://localhost:47213';
 const out = process.argv[3] ?? './shots-ito-time';
@@ -145,6 +147,43 @@ const placeMine = (p) => p.getByRole('button', { name: '列の右端に置く' }
   check('制限なし: 残り時間が出ない', (await h.locator('[role="timer"]').count()) === 0);
   const body = (await h.locator('body').textContent()) ?? '';
   check('制限なし: 時間が過ぎても置くのを待ったまま', body.includes('全員が置くまで待つ') && !body.includes('時間切れ'));
+}
+
+// 設定の不正値: 画面を通さずにsettingsイベントを直接送り、数値以外・範囲外・未送信を無視して前の値を保つかを見る
+{
+  const s = io(base, { transports: ['websocket'] });
+  let view = null;
+  s.on('state', (v) => {
+    view = v;
+  });
+  const send = (ev, payload) => new Promise((resolve) => s.emit(ev, payload, resolve));
+  const created = await send('create', { name: 'ホストE' });
+  check('設定の不正値: ルームを作れる', created?.ok === true, created?.error ?? '');
+  const valid = await send('settings', { cardsPerPlayer: 2, timeLimitMin: 3 });
+  check(
+    '設定の不正値: 正しい値は反映される',
+    valid?.ok === true && view?.cardsPerPlayer === 2 && view?.itoTimeLimitMin === 3,
+    `${view?.cardsPerPlayer} / ${view?.itoTimeLimitMin}`,
+  );
+  const invalids = [
+    {},
+    { cardsPerPlayer: null, timeLimitMin: null },
+    { cardsPerPlayer: '', timeLimitMin: '' },
+    { cardsPerPlayer: '1', timeLimitMin: '5' },
+    { cardsPerPlayer: true, timeLimitMin: true },
+    { cardsPerPlayer: 0, timeLimitMin: -1 },
+    { cardsPerPlayer: 1.5, timeLimitMin: 2.5 },
+    { cardsPerPlayer: 999, timeLimitMin: 61 },
+  ];
+  for (const p of invalids) {
+    const ack = await send('settings', p);
+    check(
+      `設定の不正値: ${JSON.stringify(p)} を無視する`,
+      ack?.ok === true && view?.cardsPerPlayer === 2 && view?.itoTimeLimitMin === 3,
+      `${view?.cardsPerPlayer} / ${view?.itoTimeLimitMin}`,
+    );
+  }
+  s.close();
 }
 
 await browser.close();
