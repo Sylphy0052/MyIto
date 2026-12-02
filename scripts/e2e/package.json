@@ -12,6 +12,7 @@
     "ai-live-ui": "node ai-live-ui.mjs",
     "entry-shot": "node entry-shot.mjs",
     "howto-shots": "node howto-shots.mjs",
+    "ito-miss-check": "node ito-miss-check.mjs",
     "topic-clamp-check": "node topic-clamp-check.mjs",
     "idle-close-check": "node idle-close-check.mjs",
     "idle-close-sockets": "node idle-close-sockets.mjs",
