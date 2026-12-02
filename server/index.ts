@@ -371,7 +371,7 @@ function driveItoAi(room: Room): void {
 async function runItoAiJob(room: Room, round: number, job: ItoAiJob): Promise<void> {
   if (job.kind === 'hint') {
     try {
-      const { hints } = await generateHints(room.code, job.persona, room.topic, job.need, job.done);
+      const { hints } = await generateHints(room.code, job.persona, room.topic, job.need, job.done, job.signal);
       room.applyAiHints(job.aiId, round, hints);
     } catch (e) {
       console.error('ito AI hint failed:', aiErrorText(e));
@@ -383,12 +383,18 @@ async function runItoAiJob(room: Room, round: number, job: ItoAiJob): Promise<vo
   const names = new Map(room.players.map((p) => [p.id, p.name]));
   const hints = room.cards.filter((c) => c.ownerId !== job.aiId && c.hint).map((c) => ({ name: names.get(c.ownerId) ?? '', hint: c.hint }));
   try {
-    const reply = await generateReply(room.code, job.persona, job.cards, {
-      topic: room.topic,
-      hints,
-      history: job.history,
-      question: job.question,
-    });
+    const reply = await generateReply(
+      room.code,
+      job.persona,
+      job.cards,
+      {
+        topic: room.topic,
+        hints,
+        history: job.history,
+        question: job.question,
+      },
+      job.signal,
+    );
     room.applyAiReply(job.aiId, round, job.qaId, reply, true);
   } catch (e) {
     console.error('ito AI reply failed:', aiErrorText(e));

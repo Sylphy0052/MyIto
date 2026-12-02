@@ -9,9 +9,10 @@ import { GameError } from './errors';
  * ほかのAIの数字・理由は入れない。会話の継続はASK側ではなく、この記録で再現する (毎回新しい chatId)
  */
 
-/** 例えの理由の長さ (頼む目安。はみ出しても切って使う) */
-const REASON_CHARS = 80;
-const MAX_REASON_CHARS = 160;
+/** 例えの理由の長さとしてAIに頼む目安 */
+const REASON_REQUEST_CHARS = 80;
+/** 例えの理由を切り詰める上限。目安をはみ出しても、ここまでは使う */
+const REASON_MAX_CHARS = 160;
 /** 例え・回答の試行回数 (数字ガードに掛かったときの作り直しは1回) */
 const ATTEMPTS = 2;
 /** 回数枠・同時実行枠で断られたときの再試行の回数と間隔。断られた呼出は ASK へ届いていない */
@@ -133,7 +134,72 @@ export function kanjiForms(n: number): string[] {
 }
 
 /** 1文字の漢数字 (一〜十) は普通の言葉 (一緒・七夕) に紛れるので、数を表す語が続くときだけ止める */
-const COUNTER_AFTER = '(?:番|点|位|台|くらい|ぐらい|前後)';
+const COUNTER_AFTER = '(?:番|点|位|台|個|歳|才|割|くらい|ぐらい|前後|つ目)';
+
+/** 数の読み (ひらがな)。「し」「く」は普通の言葉に紛れすぎるので持たない */
+const ONES_READINGS: readonly (readonly string[])[] = [
+  [],
+  ['いち'],
+  ['に'],
+  ['さん'],
+  ['よん'],
+  ['ご'],
+  ['ろく'],
+  ['なな', 'しち'],
+  ['はち'],
+  ['きゅう'],
+];
+/** 3文字以下の読み (さん・なな・じゅう) は普通の言葉 (〜さん・ななめ) に紛れるので、数を表す語が続くときだけ止める */
+const SHORT_READING = 3;
+/** 読みに続く数を表す語。「だい」「こ」「さい」「わり」は普通の言葉 (にだいたい・にこにこ・にさいご・にわりと) に当たるので持たない */
+const KANA_COUNTER_AFTER = '(?:点|位|台|個|歳|才|割|くらい|ぐらい|前後|てん)';
+
+/** 1〜100の読み (ひらがな)。七十三なら「ななじゅうさん」「しちじゅうさん」 */
+export function kanaForms(n: number): string[] {
+  if (n === 100) return ['ひゃく'];
+  const tens = Math.floor(n / 10);
+  const ones = n % 10;
+  const tensParts = tens === 0 ? [''] : tens === 1 ? ['じゅう'] : (ONES_READINGS[tens] ?? []).map((r) => `${r}じゅう`);
+  const onesParts = ones === 0 ? [''] : (ONES_READINGS[ones] ?? []);
+  return [...new Set(tensParts.flatMap((t) => onesParts.map((o) => `${t}${o}`)))];
+}
+
+function toKatakana(s: string): string {
+  return s.replace(/[ぁ-ゖ]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) + 0x60));
+}
+
+const EN_ONES = ['', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'];
+const EN_TEENS = ['ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen'];
+const EN_TENS = ['', '', 'twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy', 'eighty', 'ninety'];
+
+/** 1〜100の英語の数詞を探す正規表現。seventy-three・seventy three の両方に当てる */
+export function englishPattern(n: number): RegExp {
+  const tens = Math.floor(n / 10);
+  const ones = n % 10;
+  const word =
+    n === 100
+      ? '(?:one )?hundred'
+      : tens === 0
+        ? EN_ONES[ones]
+        : tens === 1
+          ? EN_TEENS[ones]
+          : `${EN_TENS[tens]}${ones === 0 ? '' : `[- ]?${EN_ONES[ones]}`}`;
+  return new RegExp(`\\b${word}\\b`, 'i');
+}
+
+/** 丸数字・括弧付き数字・ローマ数字などの数字の記号 (①・⑴・⒈・Ⅶ・㉑・㊀) */
+const NUMBER_SYMBOLS = /[⅐-↋①-⓿❶-➓㈠-㈩㉈-㉟㊀-㊉㊱-㊿]/;
+
+/** 自分の数字を、漢数字以外の読み (ひらがな・カタカナ・英語) で書いているか */
+function spokenLeak(text: string, n: number): boolean {
+  for (const hira of kanaForms(n)) {
+    for (const form of [hira, toKatakana(hira)]) {
+      const hit = form.length > SHORT_READING ? text.includes(form) : new RegExp(`${form}${KANA_COUNTER_AFTER}`).test(text);
+      if (hit) return true;
+    }
+  }
+  return englishPattern(n).test(text);
+}
 /**
  * 数字を指す言い回し。
  * - 「七十三番」「二番目」のような漢数字 + 番 (「一番好き」の「一番」は普通の言葉なので除く)
@@ -146,15 +212,18 @@ const NUMBER_PHRASES = [
 
 /**
  * 数字の表記を含めば、その種類を返す。含まなければ null。
- * 算用数字 (半角・全角) は自分の数字に限らず止める。数字入りの物の名前 (100円ショップ) も数字の手掛かりになるため
+ * 算用数字 (半角・全角) と数字の記号は自分の数字に限らず止める。数字入りの物の名前 (100円ショップ) も数字の手掛かりになるため。
+ * 読み (ひらがな・カタカナ・英語) は自分の数字だけを止める。遠回しな言い方 (真ん中より少し上) は止めない
  */
 export function numberLeak(text: string, values: readonly number[]): string | null {
   if (/[0-9０-９]/.test(text)) return '算用数字';
+  if (NUMBER_SYMBOLS.test(text)) return '数字の記号';
   for (const v of values) {
     for (const form of kanjiForms(v)) {
       const hit = form.length >= 2 ? text.includes(form) : new RegExp(`${form}${COUNTER_AFTER}`).test(text);
       if (hit) return '自分の数字の漢数字';
     }
+    if (spokenLeak(text, v)) return '自分の数字の読み';
   }
   if (NUMBER_PHRASES.some((re) => re.test(text))) return '数字を指す言い回し';
   return null;
@@ -203,7 +272,7 @@ function hintTemplate(p: Persona, need: readonly HintCard[], done: readonly Done
       : []),
     'お題 (topic) の尺度に沿って、各カードの例えを1つずつ決めてください。数字が大きいほど、お題の尺度で大きい側のものにしてください。あなたらしい言葉選びにしてください。',
     `例えは1つ${LIMITS.hint}字以内にしてください。${NO_NUMBER_RULE}`,
-    `あわせて、その例えにした理由を${REASON_CHARS}字程度で書いてください。理由はあなただけが覚えておくメモで、後で質問に答えるときの考えの軸になります。数字そのものは書かず、お題の尺度でどのくらいかを言葉で書いてください。`,
+    `あわせて、その例えにした理由を${REASON_REQUEST_CHARS}字程度で書いてください。理由はあなただけが覚えておくメモで、後で質問に答えるときの考えの軸になります。数字そのものは書かず、お題の尺度でどのくらいかを言葉で書いてください。`,
     DATA_RULE,
     `出力は次の形のJSONを1つだけにし、ほかの文は書かないでください。card はカードの番号です: {"cards": [{"card": 1, "hint": "例え", "reason": "理由"}]}`,
     ...(retryNote ? [retryNote] : []),
@@ -261,8 +330,9 @@ function clean(value: unknown, max: number): string {
 
 // ---- 呼出 ----
 
-async function call(roomCode: string, template: string, data: unknown): Promise<string> {
-  const signal = roomAiSignal(roomCode);
+/** roundSignal は、待合室へ戻る・開始し直すと abort される。古いラウンドの呼出がルームの順番待ちを塞がないようにする */
+async function call(roomCode: string, template: string, data: unknown, roundSignal: AbortSignal): Promise<string> {
+  const signal = AbortSignal.any([roomAiSignal(roomCode), roundSignal]);
   for (let i = 0; ; i++) {
     try {
       const limited = acquireAiSlot('player', roomCode);
@@ -274,6 +344,24 @@ async function call(roomCode: string, template: string, data: unknown): Promise<
       await delay(LIMIT_RETRY_DELAY_MS, undefined, { signal });
     }
   }
+}
+
+function isRecord(x: unknown): x is Record<string, unknown> {
+  return typeof x === 'object' && x !== null;
+}
+
+/**
+ * 1枚分の出力を検査する。使えれば例えと理由を、使えなければ作り直しの理由を返す。
+ * 理由は非公開だが、後の回答のtemplateに入るので、数字や使えない文字があれば空にする (例えは使う)
+ */
+function checkHintItem(item: unknown, values: readonly number[]): { hint: string; reason: string } | string {
+  const hint = clean(isRecord(item) ? item.hint : undefined, LIMITS.hint);
+  if (!hint) return '空の例え';
+  const leak = numberLeak(hint, values) ?? (looksUnsafe(hint) ? '使えない文字' : null);
+  if (leak) return leak;
+  const reason = clean(isRecord(item) ? item.reason : undefined, REASON_MAX_CHARS);
+  const isReasonUsable = !looksUnsafe(reason) && numberLeak(reason, values) === null;
+  return { hint, reason: isReasonUsable ? reason : '' };
 }
 
 export interface HintResult {
@@ -291,30 +379,29 @@ export async function generateHints(
   topic: string,
   need: readonly HintCard[],
   done: readonly DoneHint[],
+  roundSignal: AbortSignal,
 ): Promise<HintResult> {
   const accepted: DoneHint[] = [];
   let missing = [...need];
   let retryNote = '';
   for (let attempt = 0; attempt < ATTEMPTS && missing.length > 0; attempt++) {
-    const message = await call(roomCode, hintTemplate(persona, missing, [...done, ...accepted], retryNote), { topic });
+    const message = await call(roomCode, hintTemplate(persona, missing, [...done, ...accepted], retryNote), { topic }, roundSignal);
     const parsed = parseObject(message);
     const items = Array.isArray(parsed?.cards) ? parsed.cards : [];
     const values = [...need, ...done].map((c) => c.value);
     let leak = '';
     const stillMissing: HintCard[] = [];
     missing.forEach((card, i) => {
-      const item = items.find(
-        (x): x is Record<string, unknown> => typeof x === 'object' && x !== null && (x as Record<string, unknown>).card === i + 1,
+      const result = checkHintItem(
+        items.find((x) => isRecord(x) && Number(x.card) === i + 1),
+        values,
       );
-      const hint = clean(item?.hint, LIMITS.hint);
-      const reason = clean(item?.reason, MAX_REASON_CHARS);
-      const found = hint ? (numberLeak(hint, values) ?? (looksUnsafe(hint) ? '使えない文字' : null)) : '空の例え';
-      if (found) {
-        leak ||= found;
+      if (typeof result === 'string') {
+        leak ||= result;
         stillMissing.push(card);
-        return;
+      } else {
+        accepted.push({ ...card, ...result });
       }
-      accepted.push({ ...card, hint, reason: looksUnsafe(reason) ? '' : reason });
     });
     missing = stillMissing;
     retryNote = parsed ? retryNoteFor(leak) : '前回の出力はJSONとして読めませんでした。指定の形のJSONだけを出力してください。';
@@ -331,11 +418,12 @@ export async function generateReply(
   persona: Persona,
   cards: readonly DoneHint[],
   data: { topic: string; hints: { name: string; hint: string }[]; history: QaRecord[]; question: { askerName: string; text: string } },
+  roundSignal: AbortSignal,
 ): Promise<string> {
   const values = cards.map((c) => c.value);
   let retryNote = '';
   for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
-    const reply = clean(await call(roomCode, replyTemplate(persona, cards, retryNote), data), LIMITS.aiReply);
+    const reply = clean(await call(roomCode, replyTemplate(persona, cards, retryNote), data, roundSignal), LIMITS.aiReply);
     const found = reply ? (numberLeak(reply, values) ?? (looksUnsafe(reply) ? '使えない文字' : null)) : '空の回答';
     if (!found) return reply;
     console.warn(`ito AI reply rejected (${persona.id}): ${found}`);
@@ -366,9 +454,10 @@ interface AiSession {
 }
 
 export type ItoAiJob =
-  | { kind: 'hint'; aiId: string; persona: Persona; need: HintCard[]; done: DoneHint[] }
+  | { kind: 'hint'; aiId: string; persona: Persona; need: HintCard[]; done: DoneHint[]; signal: AbortSignal }
   | {
       kind: 'ask';
+      signal: AbortSignal;
       aiId: string;
       persona: Persona;
       cards: DoneHint[];
@@ -383,6 +472,8 @@ export class ItoAiTable {
   private queue: { kind: 'hint' | 'ask'; aiId: string; qaId?: string }[] = [];
   /** ASK API を呼んでいる最中か。1ルームが全体の同時実行枠を埋めないよう、ルーム内では1件ずつ流す */
   running = false;
+  /** 今のラウンドの呼出を打ち切るためのもの。ラウンドが変わるたびに abort して作り直す */
+  private roundAbort = new AbortController();
   private qaSeq = 0;
   private readonly lastAskAt = new Map<string, number>();
 
@@ -392,6 +483,12 @@ export class ItoAiTable {
 
   has(aiId: string): boolean {
     return this.sessions.has(aiId);
+  }
+
+  /** 実行中の呼出を打ち切り、次のラウンド用に作り直す。打ち切った呼出の結果はラウンド番号の照合でも捨てられる */
+  private abortRound(): void {
+    this.roundAbort.abort();
+    this.roundAbort = new AbortController();
   }
 
   /** ルームでまだ使っていないペルソナを1つ選ぶ */
@@ -414,12 +511,14 @@ export class ItoAiTable {
 
   removeAll(): void {
     this.sessions.clear();
+    this.abortRound();
     this.queue = [];
     this.lastAskAt.clear();
   }
 
   /** ラウンドを始める。各AIの手札を覚え、例えを作る順番待ちに並べる */
   beginRound(cardsByAi: ReadonlyMap<string, readonly HintCard[]>): void {
+    this.abortRound();
     this.queue = [];
     this.lastAskAt.clear();
     for (const [aiId, s] of this.sessions) {
@@ -433,6 +532,7 @@ export class ItoAiTable {
 
   /** 待合室へ戻る。数字・例え・理由・質問の記録を消す (ペルソナは残す) */
   clearRound(): void {
+    this.abortRound();
     this.queue = [];
     this.lastAskAt.clear();
     for (const s of this.sessions.values()) {
@@ -460,7 +560,7 @@ export class ItoAiTable {
           continue;
         }
         s.hintState = 'running';
-        return { kind: 'hint', aiId: next.aiId, persona: s.persona, need, done };
+        return { kind: 'hint', aiId: next.aiId, persona: s.persona, need, done, signal: this.roundAbort.signal };
       }
       const entry = s.qa.find((q) => q.id === next.qaId && q.status === 'waiting');
       if (!entry) continue;
@@ -469,6 +569,7 @@ export class ItoAiTable {
         .map((q) => ({ askerName: q.askerName, question: q.question, reply: q.reply }));
       return {
         kind: 'ask',
+        signal: this.roundAbort.signal,
         aiId: next.aiId,
         persona: s.persona,
         cards: s.cards.map((c) => ({ ...c })),
