@@ -676,8 +676,9 @@ export class Room {
     if (this.isCurrentItoRound(round)) this.itoAi.applyReply(aiId, qaId, reply, ok ? 'answered' : 'failed');
   }
 
+  /** 依頼したラウンドの、並べている間か。公開・時間切れの後に届いた応答も捨てる (結果画面と食い違わないように) */
   private isCurrentItoRound(round: number): boolean {
-    return this.mode === 'ito' && this.phase !== 'lobby' && this.round === round;
+    return this.mode === 'ito' && this.phase === 'playing' && this.round === round;
   }
 
   backToLobby(playerId: string): void {
@@ -780,6 +781,7 @@ export class Room {
     if (absent.length > 0) {
       this.notice = `${absent.map((p) => p.name).join('、')} さんが不在のため、列に置かれていない手札は答え合わせに含めません`;
     }
+    this.itoAi.endPlaying();
     this.engine.open(REVEAL_INTERVAL_MS, onStep);
   }
 
@@ -798,6 +800,9 @@ export class Room {
     const parts = ['時間切れです。'];
     if (auto.length > 0) parts.push(`${nameOf(auto.map((c) => c.ownerId))} さんの手札は列の右端へ自動で置きました。`);
     if (absent.length > 0) parts.push(`${nameOf(absent)} さんが不在のため、列に置かれていない手札は答え合わせに含めません。`);
+    // AIの例えは待たない。作り終えていない例えは空のまま答え合わせへ進む
+    if (this.itoAi.isGeneratingHints()) parts.push('AIの例えは間に合いませんでした。');
+    this.itoAi.endPlaying();
     this.notice = parts.join('');
     this.engine.open(REVEAL_INTERVAL_MS, () => this.onTimeUp?.());
     this.onTimeUp?.();
