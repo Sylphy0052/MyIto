@@ -46,7 +46,8 @@ function QueueItem({ p, canLie, act }: { p: ProposalView; canLie: boolean; act: 
           <button
             key={r}
             className={`reply-button ${replyTone(r)}`}
-            onClick={() => confirmReply(p, r) && act('doors:reply', { id: p.id, reply: r, lie: isLie })}
+            // 嘘を使い切るとチェック欄は消える。消えた欄の値は送らない (残ったままだとサーバに断られて答えられなくなる)
+            onClick={() => confirmReply(p, r) && act('doors:reply', { id: p.id, reply: r, lie: isLie && canLie && p.kind === 'question' })}
           >
             <span aria-hidden="true">{REPLY_SYMBOL[r]}</span> {REPLY_LABEL[r]}
           </button>
