@@ -1,7 +1,7 @@
 ---
 name: deploy-ssh-via-powershell
 description: WSLからデプロイ先サーバへのsshは届かない。Windows側のsshをpowershell.exe経由で使い、複数コマンドは1つずつ分ける
-updated: 2026-11-27
+updated: 2026-12-03
 ---
 
 # WSLからデプロイ先サーバへのsshは、powershell.exe経由で使う
@@ -14,6 +14,8 @@ updated: 2026-11-27
 - `powershell.exe -NoProfile -Command "ssh <deploy-host> 'docker ps ...; cd ~/dir && git log ...'"`が、`トークン '&&' は、このバージョンでは有効なステートメント区切りではありません`と文字列終端のParserErrorで失敗した (WindowsのPowerShell 5.1)
 - `docker ps --format "{{.Names}} ..."`のように二重引用符を入れ子にすると、docker側に引数が分割されて渡り、`"docker ps" accepts no arguments`になった
 - `docker inspect --format`のtemplateに二重引用符を使うと、`template parsing error: unclosed action`になった
+- 2026-12-03: `powershell.exe`が`UtilAcceptVsock:273: accept4 failed 110`で落ちた。`echo ok`で通るinteropのソケットを選んでから本番のsshを流しても、選んだ直後に切れて同じエラーになった
+- 2026-12-03: `'...'`の内側に`docker compose exec ito sh -c "id; ls -ld /app/logs"`と書くと、`id`だけがコンテナで走り、`ls`はデプロイ先のホスト側で走って`No such file or directory`になった。`node -e "..."`は括弧の所でホスト側のbashの構文エラーになった
 
 ## なぜ
 
@@ -32,4 +34,6 @@ updated: 2026-11-27
   powershell.exe -NoProfile -Command "ssh <deploy-host> 'base64 -d > ~/<dest>'" < <file>.b64
   ```
 
+- `UtilAcceptVsock`で落ちるときは、本番のコマンドそのものを`ls -t /run/WSL`の新しい順の各ソケット (`WSL_INTEROP=/run/WSL/<ソケット>`) で試し、出力に`UtilAcceptVsock`が出たら次のソケットへ進む。このエラーはpowershellが起動する前に出るので、リモートでは何も走っておらず、次のソケットで流し直しても二重には実行されない
+- ssh越しに`sh -c "..."`や`node -e "..."`を書かない (二重引用符が外側で崩れる)。複雑な処理はファイルにしてbase64で送り、`docker run --rm -v <送ったファイル>:/app/<名前>:ro <イメージ> node <名前>`で流す。公開用イメージにはsocket.io-clientが入っているので、ゲームの通し確認もこの形で流せる
 - コンテナの環境変数を取り出す操作がhookに拒否されたときの扱いは、[deploy-trial-run-with-env](deploy-trial-run-with-env.md)を見る
