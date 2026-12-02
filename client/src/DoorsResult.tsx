@@ -127,7 +127,7 @@ export function DoorsResult({ view, doors, isHost, act, isJustFinished }: Props)
       </ol>
       <div className="result-actions">
         <button className="small" onClick={() => void copyLog()}>
-          {isCopied ? 'コピーしました' : 'ログをコピー'}
+          {isCopied ? 'コピーしました' : '結果をコピー'}
         </button>
         {isHost ? (
           <button className="primary" onClick={() => act('lobby', { abort: false })}>

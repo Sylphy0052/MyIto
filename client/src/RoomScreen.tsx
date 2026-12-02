@@ -6,6 +6,7 @@ import { Lobby } from './Lobby';
 import { DEAL_INTERVAL_S } from './dealTiming';
 import { ChunkErrorBoundary, GameLoading, lazyGame } from './lazyGame';
 import { useCopiedFlag } from './useCopiedFlag';
+import { itoShareText } from './itoShareText';
 import { HowToButton } from './HowTo';
 import { ItoMisses } from './ItoMisses';
 import { isPerfectOrder } from '../../shared/itoOrder';
@@ -126,6 +127,7 @@ export function RoomScreen({ view, act, onLeave, connected }: Props) {
   }, [isPerfect, flow.isJustFinished]);
   const inviteUrl = `${location.origin}/?room=${view.code}&k=${encodeURIComponent(view.joinKey)}`;
   const { isCopied, copy } = useCopiedFlag();
+  const { isCopied: isResultCopied, copy: copyResult } = useCopiedFlag();
   const copyInvite = () => copy(inviteUrl, '招待URL');
 
   return (
@@ -285,13 +287,18 @@ export function RoomScreen({ view, act, onLeave, connected }: Props) {
             >
               {isPerfect ? '全部正しい順番でした!' : '答え合わせ完了'}
             </m.h2>
-            {isHost ? (
-              <button className="primary" onClick={() => act('lobby', { abort: false })}>
-                次のラウンドへ (ロビーに戻る)
+            <div className="result-actions">
+              <button className="small" onClick={() => void copyResult(itoShareText(view, resultRow, isPerfect, nameOf), '結果')}>
+                {isResultCopied ? 'コピーしました' : '結果をコピー'}
               </button>
-            ) : (
-              <p className="muted">ホストが次のラウンドを始めるのを待っています</p>
-            )}
+              {isHost ? (
+                <button className="primary" onClick={() => act('lobby', { abort: false })}>
+                  次のラウンドへ (ロビーに戻る)
+                </button>
+              ) : (
+                <p className="muted">ホストが次のラウンドを始めるのを待っています</p>
+              )}
+            </div>
             {!isPerfect && <ItoMisses row={resultRow} nameOf={nameOf} />}
           </m.section>
         )}
