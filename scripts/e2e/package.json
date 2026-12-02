@@ -11,6 +11,7 @@
     "ai-gm-check": "node ai-gm-check.mjs",
     "ai-live-ui": "node ai-live-ui.mjs",
     "entry-shot": "node entry-shot.mjs",
+    "howto-shots": "node howto-shots.mjs",
     "topic-clamp-check": "node topic-clamp-check.mjs",
     "idle-close-check": "node idle-close-check.mjs",
     "mock-ask": "node mock-ask.mjs",

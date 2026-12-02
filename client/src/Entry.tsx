@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { m, type Variants } from 'motion/react';
 import { LIMITS } from '../../shared/types';
+import { HowToButton } from './HowTo';
 import { loadSession } from './socket';
 
 interface Props {
@@ -54,6 +55,7 @@ export function Entry({ onEnter }: Props) {
 
   return (
     <m.div className="entry" variants={panelVariants} initial="hidden" animate="show">
+      <HowToButton className="entry-howto" />
       <div className="entry-deco" aria-hidden="true">
         {DECO_NUMBERS.map((n, i) => {
           const tilt = i % 2 ? -DECO_TILT_DEG : DECO_TILT_DEG;

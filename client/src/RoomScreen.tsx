@@ -5,6 +5,7 @@ import { Lobby } from './Lobby';
 import { DEAL_INTERVAL_S } from './dealTiming';
 import { ChunkErrorBoundary, GameLoading, lazyGame } from './lazyGame';
 import { copyText } from './copyText';
+import { HowToButton } from './HowTo';
 import { isPerfectOrder } from './bgm';
 
 const Board = lazyGame(() => import('./Board').then((m) => ({ default: m.Board })));
@@ -175,6 +176,7 @@ export function RoomScreen({ view, act, onLeave, connected }: Props) {
               </m.span>
             </AnimatePresence>
           </button>
+          <HowToButton mode={view.mode} />
         </div>
         <div className="players">
           <AnimatePresence initial={false}>
