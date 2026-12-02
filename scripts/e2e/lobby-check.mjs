@@ -80,7 +80,7 @@ if (hostCandidates < 2) {
   const selectedText = (
     (await selectedLoc
       .first()
-      .textContent()
+      .textContent({ timeout: 1000 })
       .catch(() => '')) ?? ''
   ).trim();
   check(`ホストが選んだ候補がゲストで強調される (${secondText})`, selectedText.startsWith(secondText) && selectedText.includes('選択中'));
@@ -100,7 +100,7 @@ await guest
   .first()
   .waitFor({ timeout: 5000 })
   .catch(() => {});
-check('ゲストが再読込しても候補が出る', (await guest.locator('.topic-candidates li').count()) === hostCandidates);
+check('ゲストが再読込しても候補が出る', hostCandidates >= 1 && (await guest.locator('.topic-candidates li').count()) === hostCandidates);
 
 await browser.close();
 const failed = results.filter((r) => !r.ok).length;
