@@ -50,3 +50,12 @@ node howto-shots.mjs <URL>   # 出力先は既定で ../../client/public/howto
 - itoと10の扉 (GMは人間のホスト) をそれぞれ3クライアントで進め、各手順の画面を`.room`の要素単位で撮る。390px幅・`deviceScaleFactor: 2`・reduced-motionで、ffmpeg (libwebp) でwebpへ変換する
 - 数字の配りとお題はランダムなので、撮り直すと中身が変わる
 - 撮る枚数を増やしたら、`client/src/HowToIto.tsx`・`HowToDoors.tsx`の`<Step shot="...">`も合わせる
+
+## 遊び方の図解を作り直す
+
+「概要と勝ち方」の図解 (`client/public/howto/ito-diagram.webp`・`doors-diagram.webp`) は撮影ではなく、Codex CLIの画像生成で作った。`howto-shots.mjs`は図解を作らず、上書きもしない。ルールを変えて図解と食い違ったら作り直す。
+
+1. `codex exec --skip-git-repo-check "組込みの画像生成ツール(image_gen)で ... 図解を1枚生成して。横長3:2、白背景のフラットなインフォグラフィック、文字は日本語で大きく短く、誤字なし。内容: <4ステップ> ..."` を流す。生成物は`~/.codex/generated_images/`の下に保存される
+2. 誤字と、`HowTo*.tsx`の本文との食い違いを目で確かめる。崩れていたらプロンプトを直して生成し直す
+3. 上下の余白を切ってwebpにする: `ffmpeg -i <png> -vf crop=1536:<高さ>:0:<上端>,scale=1200:-1 -c:v libwebp -quality 80 client/public/howto/<名前>.webp`
+4. 画像の寸法が変わったら、`HowTo*.tsx`の`<Figure width height>`も合わせる
