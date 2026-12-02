@@ -22,7 +22,8 @@ import type { DoorsRound } from './doors';
 import { answerQuestion, generateSecretAnswer, judgeGuess, type HistoryItem, type Judgement, type SecretAnswer } from './doorsAi';
 import { AI_REPLY_FAILED, generateHints, generateReply, type ItoAiJob } from './itoAi';
 import { normalizeText } from '../shared/normalize';
-import { logRoomChange } from './roundLog';
+import { gameLog } from './gameLog';
+import { logRoomChange, playerName, roundSnapshot } from './roundLog';
 
 const PORT = Number(process.env.PORT ?? 47213);
 const HOST_GRACE_MS = 30_000;
@@ -513,6 +514,7 @@ function detach(socket: GameSocket): void {
   const room = code ? rooms.get(code) : undefined;
   if (!room || !playerId || isPlayerOnline(room.code, playerId)) return;
   room.setConnected(playerId, false);
+  gameLog('room:disconnect', room.code, { pid: playerId, name: playerName(room, playerId) });
   broadcast(room);
   if (playerId === room.hostId) {
     setTimeout(() => {
@@ -536,6 +538,7 @@ function enter(socket: GameSocket, room: Room, name: string, token: unknown, ack
     // 放置で切られた後に再接続ボタンで戻ったとき (isManual) は人の操作なので数える。数えないと次の掃除でまた切られる
     const isRejoin = typeof token === 'string' && room.players.some((p) => p.token === token);
     const player = room.join(name, typeof token === 'string' ? token : undefined);
+    gameLog('room:join', room.code, { pid: player.id, name: player.name, isRejoin, isManual });
     if (!isRejoin || isManual) room.lastActionAt = Date.now();
     if (socket.data.code !== room.code || socket.data.playerId !== player.id) detach(socket);
     socket.data.code = room.code;
@@ -546,6 +549,7 @@ function enter(socket: GameSocket, room: Room, name: string, token: unknown, ack
     broadcast(room);
     probeOtherSeatSockets(socket, room.code, player.id);
   } catch (e) {
+    gameLog('room:join', room.code, { name, ok: false, error: errorMessage(e) });
     ack({ ok: false, error: errorMessage(e) });
   }
 }
@@ -620,6 +624,7 @@ io.on('connection', (socket: GameSocket) => {
     const room = new Room(code);
     room.onTimeUp = () => broadcast(room);
     rooms.set(room.code, room);
+    gameLog('room:create', room.code, { name });
     enter(socket, room, name, undefined, ack);
   });
 
@@ -658,6 +663,7 @@ io.on('connection', (socket: GameSocket) => {
     if (code) void socket.leave(code);
     // 同じ席の別タブが残っていれば席はそのまま
     if (room && playerId && !isPlayerOnline(room.code, playerId)) {
+      gameLog('room:leave', room.code, { pid: playerId, name: playerName(room, playerId) });
       room.leave(playerId);
       watchGm(room, playerId);
       broadcast(room);
@@ -854,6 +860,7 @@ setInterval(() => {
   for (const [code, room] of rooms) {
     const idleMs = playedRooms.has(code) ? ROOM_IDLE_MS : UNPLAYED_ROOM_IDLE_MS;
     if (!room.hasConnected() && now - room.lastActiveAt > idleMs) {
+      gameLog('room:close', code, { reason: 'idle', round: roundSnapshot(room) ?? undefined });
       room.dispose();
       rooms.delete(code);
       playedRooms.delete(code);
@@ -891,6 +898,13 @@ function shutdown(signal: NodeJS.Signals): void {
     return;
   }
   shuttingDown = true;
+  gameLog('server:shutdown', undefined, {
+    signal,
+    rooms: [...rooms.values()].flatMap((r) => {
+      const round = roundSnapshot(r);
+      return round ? [{ room: r.code, round }] : [];
+    }),
+  });
   console.log(`received ${signal}: notifying ${io.engine.clientsCount} clients and shutting down`);
   const notice: ShutdownNotice = { reason: 'restart' };
   io.emit('shutdown', notice);
