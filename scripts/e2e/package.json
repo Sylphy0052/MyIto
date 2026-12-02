@@ -14,6 +14,7 @@
     "howto-shots": "node howto-shots.mjs",
     "topic-clamp-check": "node topic-clamp-check.mjs",
     "idle-close-check": "node idle-close-check.mjs",
+    "idle-close-sockets": "node idle-close-sockets.mjs",
     "mock-ask": "node mock-ask.mjs",
     "mock-ask-doors": "node mock-ask-doors.mjs"
   },
