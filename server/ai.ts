@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { gameLog } from './gameLog';
 import { DOORS_AI_MODELS, LIMITS, type DoorsAiModel, type GameMode } from '../shared/types';
 
 const TIMEOUT_MS = 30_000;
@@ -84,14 +85,20 @@ export function acquireAiSlot(bucket: AiBucket, roomCode: string, now = Date.now
   calls[bucket] = recent;
   const label = BUCKET_LABEL[bucket];
   const max = MAX_CALLS[bucket];
-  if (recent.length >= max) return `${label}の全体の上限 (1分に${max}回) に達しました`;
+  if (recent.length >= max) {
+    const reason = `${label}の全体の上限 (1分に${max}回) に達しました`;
+    gameLog('ai:limited', roomCode, { bucket, scope: 'global', reason });
+    return reason;
+  }
 
   const key = `${bucket}:${roomCode}`;
   const roomRecent = (roomCalls.get(key) ?? []).filter((t) => now - t < GLOBAL_WINDOW_MS);
   const roomMax = MAX_ROOM_CALLS[bucket];
   if (roomRecent.length >= roomMax) {
     roomCalls.set(key, roomRecent);
-    return `このルームの${label}の上限 (1分に${roomMax}回) に達しました。少し待ってください`;
+    const reason = `このルームの${label}の上限 (1分に${roomMax}回) に達しました。少し待ってください`;
+    gameLog('ai:limited', roomCode, { bucket, scope: 'room', reason });
+    return reason;
   }
   calls[bucket] = [...recent, now];
   roomCalls.set(key, [...roomRecent, now]);
@@ -199,6 +206,12 @@ function normalizeTopic(line: string): string | null {
 function normalizeTopics(output: string): string[] {
   const topics = output.split('\n').flatMap((l) => normalizeTopic(l) ?? []);
   return [...new Set(topics)].slice(0, LIMITS.aiCandidates);
+}
+
+/** 呼出の記録に付ける目印。room は部屋コード、kind は何のための呼出か */
+export interface AiCallTag {
+  room: string;
+  kind: 'topic' | 'ito-hint' | 'ito-reply' | 'doors-secret' | 'doors-answer' | 'doors-judge';
 }
 
 export interface Answer {
@@ -372,7 +385,28 @@ async function askOnce(template: string, userInput: string, model: string, signa
  * 同時実行が MAX_CONCURRENT_CALLS に達していれば AiLimitError。5xx と 429 は1回だけ再試行する (再試行中も枠を持つ)。
  * 1回ごとに TIMEOUT_MS を超えたら Error を投げる。signal が abort されたら待機中・通信中を問わず Error を投げる
  */
-export async function askChat(template: string, userInput: string, model: string, signal?: AbortSignal): Promise<Answer> {
+export async function askChat(
+  template: string,
+  userInput: string,
+  model: string,
+  signal?: AbortSignal,
+  tag?: AiCallTag,
+): Promise<Answer> {
+  if (!tag) return askChatLimited(template, userInput, model, signal);
+  const startedAt = Date.now();
+  // 記録するのは userInput と応答だけ。system prompt (template) は残さない
+  const base = { kind: tag.kind, model, userInput };
+  try {
+    const answer = await askChatLimited(template, userInput, model, signal);
+    gameLog('ai:call', tag.room, { ...base, ms: Date.now() - startedAt, ok: true, response: answer.message, truncated: answer.truncated });
+    return answer;
+  } catch (e) {
+    gameLog('ai:call', tag.room, { ...base, ms: Date.now() - startedAt, ok: false, error: e instanceof Error ? e.message : String(e) });
+    throw e;
+  }
+}
+
+async function askChatLimited(template: string, userInput: string, model: string, signal?: AbortSignal): Promise<Answer> {
   if (configProblems.length > 0) {
     throw new Error(`ASK API is not configured: ${configProblems.join(', ')}`);
   }
@@ -403,6 +437,7 @@ export async function generateTopics(genre: string, mode: GameMode = 'ito', room
     buildUserInput(genre),
     ASK_MODEL,
     roomCode === undefined ? undefined : roomAiSignal(roomCode),
+    roomCode === undefined ? undefined : { room: roomCode, kind: 'topic' },
   );
   // 打ち切った応答は最終行が途中で切れているので捨てる
   // 改行が無ければ1行だけなので、normalizeTopic の文字数制限に任せる

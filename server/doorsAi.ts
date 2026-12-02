@@ -1,6 +1,6 @@
 import { LIMITS, QUESTION_REPLIES, type DoorsAiModel, type GuessReply, type QuestionReply } from '../shared/types';
 import { normalizeText } from '../shared/normalize';
-import { AiLimitError, acquireAiSlot, askChat, looksUnsafe, roomAiSignal } from './ai';
+import { type AiCallTag, AiLimitError, acquireAiSlot, askChat, looksUnsafe, roomAiSignal } from './ai';
 
 /** 事実メモの上限。200字程度を頼み、はみ出しても切って使う */
 const MAX_MEMO_CHARS = 400;
@@ -96,10 +96,10 @@ function text(value: unknown, max: number): string {
     .slice(0, max);
 }
 
-async function call(roomCode: string, model: DoorsAiModel, template: string, data: unknown): Promise<string> {
+async function call(kind: AiCallTag['kind'], roomCode: string, model: DoorsAiModel, template: string, data: unknown): Promise<string> {
   const limited = acquireAiSlot('doors', roomCode);
   if (limited) throw new AiLimitError(limited);
-  const { message } = await askChat(template, JSON.stringify(data), model, roomAiSignal(roomCode));
+  const { message } = await askChat(template, JSON.stringify(data), model, roomAiSignal(roomCode), { room: roomCode, kind });
   return message;
 }
 
@@ -126,7 +126,7 @@ export async function generateSecretAnswer(
 ): Promise<SecretAnswer> {
   let lastProblem = '';
   for (let i = 0; i < ANSWER_ATTEMPTS; i++) {
-    const obj = parseObject(await call(roomCode, model, ANSWER_TEMPLATE, { theme, avoid }));
+    const obj = parseObject(await call('doors-secret', roomCode, model, ANSWER_TEMPLATE, { theme, avoid }));
     const answer = validAnswer(obj?.answer);
     // avoid (過去の答え) と同じ答えは使えない答えとして、やり直しに乗せる
     const key = answer === null ? '' : normalizeText(answer);
@@ -147,7 +147,7 @@ export async function answerQuestion(
   history: readonly HistoryItem[],
   question: string,
 ): Promise<QuestionReply> {
-  const obj = parseObject(await call(roomCode, model, questionTemplate(secret), { question, history }));
+  const obj = parseObject(await call('doors-answer', roomCode, model, questionTemplate(secret), { question, history }));
   const rating = obj?.rating;
   if (!QUESTION_REPLIES.includes(rating as never)) throw new Error('AI answer could not be parsed');
   return rating as QuestionReply;
@@ -155,7 +155,7 @@ export async function answerQuestion(
 
 /** 解答を判定する。出力が3つのどれでもなければ throw (不正解にしない) */
 export async function judgeGuess(roomCode: string, model: DoorsAiModel, secret: SecretAnswer, guess: string): Promise<Judgement> {
-  const obj = parseObject(await call(roomCode, model, guessTemplate(secret), { guess }));
+  const obj = parseObject(await call('doors-judge', roomCode, model, guessTemplate(secret), { guess }));
   const verdict = obj?.verdict;
   if (verdict !== 'correct' && verdict !== 'close' && verdict !== 'wrong') {
     throw new Error('AI judgement could not be parsed');

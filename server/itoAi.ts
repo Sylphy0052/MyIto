@@ -3,7 +3,7 @@
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { AI_ASK_INTERVAL_MS, LIMITS, type AiHintState, type AiPlayerView, type AiQaStatus, type AiQaView } from '../shared/types';
-import { ASK_MODEL, AiLimitError, acquireAiSlot, askChat, looksUnsafe, roomAiSignal } from './ai';
+import { type AiCallTag, ASK_MODEL, AiLimitError, acquireAiSlot, askChat, looksUnsafe, roomAiSignal } from './ai';
 import { GameError } from './errors';
 
 /** 例えの理由の長さとしてAIに頼む目安 */
@@ -579,7 +579,7 @@ function clean(value: unknown, max: number): string {
 // ---- 呼出 ----
 
 /** roundSignal は、待合室へ戻る・開始し直すと abort される。古いラウンドの呼出がルームの順番待ちを塞がないようにする */
-async function call(roomCode: string, template: string, data: unknown, roundSignal: AbortSignal): Promise<string> {
+async function call(kind: AiCallTag['kind'], roomCode: string, template: string, data: unknown, roundSignal: AbortSignal): Promise<string> {
   const signal = AbortSignal.any([roomAiSignal(roomCode), roundSignal]);
   for (let i = 0; ; i++) {
     // 1分あたりの枠で断られたときは待っても空かないので、再試行せずにそのまま投げる。
@@ -587,7 +587,7 @@ async function call(roomCode: string, template: string, data: unknown, roundSign
     const limited = acquireAiSlot('player', roomCode);
     if (limited) throw new AiLimitError(limited);
     try {
-      const { message } = await askChat(template, JSON.stringify(data), ASK_MODEL, signal);
+      const { message } = await askChat(template, JSON.stringify(data), ASK_MODEL, signal, { room: roomCode, kind });
       return message;
     } catch (e) {
       if (!(e instanceof AiLimitError) || i >= AI_LIMIT_RETRIES) throw e;
@@ -639,6 +639,7 @@ export async function generateHints(
     let message: Awaited<ReturnType<typeof call>>;
     try {
       message = await call(
+        'ito-hint',
         roomCode,
         hintTemplate(persona, missing, decided, retryNote),
         { topic, ...(decided.length > 0 ? { decided: decided.map(({ hint, reason }) => ({ hint, reason })) } : {}) },
@@ -689,7 +690,7 @@ export async function generateReply(
   const input = { ...data, myCards: cards.map(({ hint, reason }) => ({ hint, reason })) };
   let retryNote = '';
   for (let attempt = 0; attempt < HINT_ATTEMPTS; attempt++) {
-    const reply = clean(await call(roomCode, replyTemplate(persona, cards, retryNote), input, roundSignal), LIMITS.aiReply);
+    const reply = clean(await call('ito-reply', roomCode, replyTemplate(persona, cards, retryNote), input, roundSignal), LIMITS.aiReply);
     const found = reply ? (numberLeak(reply, values) ?? (looksUnsafe(reply) ? '使えない文字' : null)) : '空の回答';
     if (!found) return reply;
     console.warn(`ito AI reply rejected (${persona.id}): ${found}`);
