@@ -20,6 +20,7 @@ import { randomDoorsTheme, randomTopic } from './topics';
 import { AiLimitError, acquireAiSlot, generateTopics, releaseRoomAiSlots, sanitizeGenre } from './ai';
 import type { DoorsRound } from './doors';
 import { answerQuestion, generateSecretAnswer, judgeGuess, type HistoryItem, type Judgement, type SecretAnswer } from './doorsAi';
+import { AI_REPLY_FAILED, generateHints, generateReply, type ItoAiJob } from './itoAi';
 import { normalizeText } from '../shared/normalize';
 
 const PORT = Number(process.env.PORT ?? 47213);
@@ -239,6 +240,7 @@ function broadcast(room: Room): void {
   if (room.phase !== 'lobby') playedRooms.add(room.code);
   // 状態が変わるたびに、AI GMが次にすることがあるかを見る。処理中の印は配信の前に付ける
   driveAiGm(room);
+  driveItoAi(room);
   // 10の扉でGMがランダムなら、ロビーで次のGMを引いておいてから配る (切断・退出・設定変更で決め直す)
   room.refreshNextGm();
   for (const s of roomSockets(room.code)) {
@@ -346,6 +348,54 @@ function driveAiGm(room: Room): void {
       room.syncDoorsTimer();
       broadcast(room);
     });
+}
+
+/**
+ * itoのAI参加者の順番待ちから1件を流す (ルーム内で同時に1件だけ)。終わったら broadcast し、その中で次の1件を探す。
+ * 結果はラウンド番号と照合してから反映する。待合室へ戻った後に届いた古い応答は Room 側で捨てる
+ */
+function driveItoAi(room: Room): void {
+  const table = room.itoAi;
+  if (table.running || room.phase === 'lobby') return;
+  const job = table.takeJob();
+  if (!job) return;
+  table.running = true;
+  runItoAiJob(room, room.round, job)
+    .catch((e: unknown) => console.error('ito AI job chain failed:', aiErrorText(e)))
+    .finally(() => {
+      table.running = false;
+      if (rooms.get(room.code) === room) broadcast(room);
+    });
+}
+
+async function runItoAiJob(room: Room, round: number, job: ItoAiJob): Promise<void> {
+  if (job.kind === 'hint') {
+    try {
+      const { hints } = await generateHints(room.code, job.persona, room.topic, job.need, job.done);
+      room.applyAiHints(job.aiId, round, hints);
+    } catch (e) {
+      console.error('ito AI hint failed:', aiErrorText(e));
+      room.failAiHints(job.aiId, round);
+    }
+    return;
+  }
+  // 人が書いた例え (ほかの参加者のもの) は公開情報なので渡す。ほかのAIの数字・理由は渡さない
+  const names = new Map(room.players.map((p) => [p.id, p.name]));
+  const hints = room.cards
+    .filter((c) => c.ownerId !== job.aiId && c.hint)
+    .map((c) => ({ name: names.get(c.ownerId) ?? '', hint: c.hint }));
+  try {
+    const reply = await generateReply(room.code, job.persona, job.cards, {
+      topic: room.topic,
+      hints,
+      history: job.history,
+      question: job.question,
+    });
+    room.applyAiReply(job.aiId, round, job.qaId, reply, true);
+  } catch (e) {
+    console.error('ito AI reply failed:', aiErrorText(e));
+    room.applyAiReply(job.aiId, round, job.qaId, AI_REPLY_FAILED, false);
+  }
 }
 
 /** AIへ渡す履歴。嘘で反転する前の正直な回答を渡し、AIが自分の回答と矛盾しないようにする */
@@ -673,6 +723,24 @@ io.on('connection', (socket: GameSocket) => {
   socket.on(
     'lobby',
     withRoom(socket, (room, pid) => room.backToLobby(pid)),
+  );
+
+  // ---- itoのAI参加者 ----
+  socket.on(
+    'ai:add',
+    withRoom(socket, (room, pid) => room.addAi(pid)),
+  );
+  socket.on(
+    'ai:remove',
+    withRoom(socket, (room, pid, p) => room.removeAi(pid, p.id)),
+  );
+  socket.on(
+    'ai:ask',
+    withRoom(socket, (room, pid, p) => room.askAi(pid, p.aiId, cleanText(p.question, LIMITS.aiQuestion))),
+  );
+  socket.on(
+    'ai:regen',
+    withRoom(socket, (room, pid, p) => room.regenAiHints(pid, p.id)),
   );
 
   // ---- 10の扉 ----
