@@ -29,7 +29,7 @@ const server = spawn(process.execPath, ['--import', 'tsx', 'server/index.ts'], {
     ASK_API_URL: `http://localhost:${MOCK_PORT}`,
     ASK_API_KEY: 'dummy-key',
     ASK_PROJECT_ID: '1',
-    // itoの制限時間の1分を1.5秒に縮める (モックの遅い例え3秒より先に時間切れにする)。制限時間を使うのは時間切れの項目だけ
+    // itoの制限時間の1分を1.5秒に縮める (モックの遅い呼出3秒より短くする)。制限時間を使うのは時間切れの項目だけ
     DOORS_MINUTE_MS: '1500',
   },
   stdio: ['ignore', 'pipe', 'pipe'],
@@ -259,7 +259,7 @@ try {
   );
   rh.s.close();
 
-  // ---- 例えを待っている間に時間切れになると、例えを待たずに答え合わせへ進み、遅れて届いた例えは捨てる ----
+  // ---- 制限時間はAIの例えが揃ってから始まる。時間切れになったら未回答の質問を打ち切り、遅れて届いた回答は捨てる ----
   const th = client('timeup');
   await th.ready;
   await th.emit('create', { name: '時間切れ' });
@@ -270,20 +270,21 @@ try {
   await th.emit('topic:set', { topic: '遅いものの時間切れ' });
   await th.emit('start');
   await until(() => th.state.aiPlayers[0]?.hintState === 'running', '遅い例えの呼出');
+  check(th.state.itoTimeLeftMs === null, '例えを待つ間は残り時間が出ない (締切を張らない)');
+  await sleep(2_000);
+  check(th.state.phase === 'playing', '制限時間 (1.5秒) を過ぎても、例えを待つ間は時間切れにならない');
+  await until(() => th.state.aiPlayers[0]?.hintState === 'done', '遅い例え', 10_000);
+  await until(() => th.state.itoTimeLeftMs !== null, '残り時間', 2_000);
+  check(th.state.itoTimeLeftMs !== null, `例えが揃うと残り時間が始まる (${th.state.itoTimeLeftMs}ms)`);
+  // 遅いお題では回答も3秒かかるので、回答の前に時間切れになる
   await th.emit('ai:ask', { aiId: thAi, question: 'どんな気分?' });
   await until(() => th.state.phase !== 'playing', '時間切れ', 10_000);
   const callsAtTimeUp = mock.state.requests.length;
   const thCard = () => th.state.cards.find((c) => c.ownerId === thAi);
-  check(
-    thCard()?.state === 'placed' && !thCard().hint && th.state.notice.includes('AIの例えは間に合いませんでした'),
-    `時間切れでAIのカードは例え無しで列に置かれる (${th.state.notice})`,
-  );
-  check(
-    th.state.aiPlayers[0].hintState === 'failed' && th.state.aiQa.every((q) => q.status === 'failed'),
-    '時間切れで作りかけの例えと未回答の質問は失敗になる',
-  );
+  check(thCard()?.state === 'placed' && !!thCard().hint, `時間切れでAIのカードは列の右端へ置かれる (${th.state.notice})`);
+  check(th.state.aiQa.length === 1 && th.state.aiQa[0].status === 'failed', '時間切れで未回答の質問は失敗になる');
   await sleep(3_500);
-  check(!thCard()?.hint, `時間切れの後に届いた例えはカードに付かない (${thCard()?.hint ?? ''})`);
+  check(th.state.aiQa[0]?.status === 'failed', `時間切れの後に届いた回答は反映しない (${th.state.aiQa[0]?.reply})`);
   check(mock.state.requests.length === callsAtTimeUp, `時間切れの後はAIを呼ばない (${mock.state.requests.length - callsAtTimeUp}回)`);
   th.s.close();
 

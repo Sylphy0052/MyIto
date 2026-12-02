@@ -89,6 +89,7 @@ export function Board({ view, isHost, nameOf, act, onHint, isDealing }: Props) {
   const aiIds = new Set(view.aiPlayers.map((a) => a.id));
   const aiHandCards = view.cards.filter((c) => aiIds.has(c.ownerId) && c.state === 'hand');
   const failedAis = view.aiPlayers.filter((a) => a.hintState === 'failed');
+  const isAiThinking = view.aiPlayers.some((a) => a.hintState === 'waiting' || a.hintState === 'running');
   const isGenerating = view.aiPlayers.some((a) => a.hintState === 'waiting' || a.hintState === 'running');
   const revealedCount = view.phase === 'result' ? row.length : view.revealed;
   const placedCount = view.cards.filter((c) => c.state === 'placed').length;
@@ -253,6 +254,10 @@ export function Board({ view, isHost, nameOf, act, onHint, isDealing }: Props) {
       </section>
 
       {isPlaying && <ItoTimeLeft timeLeftMs={view.itoTimeLeftMs} />}
+      {/* 締切はAIの例えが揃ってから張られる (server/game.ts の armDeadlineWhenReady) */}
+      {isPlaying && view.itoTimeLimitMin > 0 && view.itoTimeLeftMs === null && isAiThinking && (
+        <span className="muted">AIの例えが揃ってから制限時間が始まります</span>
+      )}
       {isPlaying &&
         (isHost ? (
           <>

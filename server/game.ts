@@ -184,6 +184,17 @@ class ItoEngine implements GameEngine {
     room.round += 1;
     room.notice = '';
     room.phase = 'playing';
+    // 締切は AI の例えが揃ってから張る (Room.start が beginRound の後に armDeadlineWhenReady を呼ぶ)
+    this.stopDeadline();
+  }
+
+  /**
+   * 並べている間で、まだ締切を張っておらず、AIの例えが揃っていれば締切を張る。
+   * AIの例えを待つ時間で制限時間を使い切らないよう、開始時と例えが揃った (または作れなかった) ときに呼ぶ
+   */
+  armDeadlineWhenReady(): void {
+    const room = this.room;
+    if (room.phase !== 'playing' || this.deadlineAt > 0 || room.itoAi.isGeneratingHints()) return;
     this.armDeadline();
   }
 
@@ -597,7 +608,9 @@ export class Room {
     this.topicSuggestions = [];
     this.lastSuggestAt.clear();
     this.engine.start(seated);
-    if (this.mode === 'ito') this.itoAi.beginRound(this.aiHands());
+    if (this.mode !== 'ito') return;
+    this.itoAi.beginRound(this.aiHands());
+    this.ito.armDeadlineWhenReady();
   }
 
   // ---- itoのAI参加者 ----
@@ -667,11 +680,14 @@ export class Room {
       const card = this.cards.find((c) => c.id === h.cardId && c.ownerId === aiId);
       if (card && !card.hint) card.hint = h.hint;
     }
+    this.ito.armDeadlineWhenReady();
   }
 
   /** @param round AIへ依頼したときのラウンド番号 */
   failAiHints(aiId: string, round: number): void {
-    if (this.isCurrentItoRound(round)) this.itoAi.failHints(aiId);
+    if (!this.isCurrentItoRound(round)) return;
+    this.itoAi.failHints(aiId);
+    this.ito.armDeadlineWhenReady();
   }
 
   /** @param round AIへ依頼したときのラウンド番号 */
