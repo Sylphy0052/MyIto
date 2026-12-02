@@ -139,7 +139,7 @@ export async function generateSecretAnswer(
   throw new Error(`AI could not pick an answer (${lastProblem})`);
 }
 
-/** 質問に5段階で正直に答える。JSON が読めない・5段階に当たらないときは throw (呼出側の failAi でホストが再試行) */
+/** 質問に5段階で正直に答える。JSON が読めない・5段階に当たらないときは throw (呼び出し側の failAi でホストが再試行) */
 export async function answerQuestion(
   roomCode: string,
   model: DoorsAiModel,

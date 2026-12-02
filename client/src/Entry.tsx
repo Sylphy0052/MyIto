@@ -35,8 +35,17 @@ const letterVariants: Variants = {
   show: { opacity: 1, y: 0, rotate: 0, transition: { type: 'spring', stiffness: 400, damping: 14 } },
 };
 
+/** 前回の名前。ストレージが使えなくても入力欄は出す */
+function loadSavedName(): string {
+  try {
+    return localStorage.getItem('ito:name') ?? '';
+  } catch {
+    return '';
+  }
+}
+
 export function Entry({ onEnter }: Props) {
-  const [name, setName] = useState(() => loadSession()?.name ?? localStorage.getItem('ito:name') ?? '');
+  const [name, setName] = useState(() => loadSession()?.name ?? loadSavedName());
   // 招待URL (/?room=<CODE>&k=<KEY>) の合言葉。入力欄のコードが招待URLのコードと同じときだけ join に載せる
   const [invite] = useState(() => {
     const params = new URLSearchParams(location.search);

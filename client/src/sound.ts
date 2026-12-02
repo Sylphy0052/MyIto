@@ -12,6 +12,7 @@ const markInteracted = () => {
   hasInteracted = true;
 };
 window.addEventListener('pointerdown', markInteracted, { once: true, capture: true });
+// pointerdown が来ない環境の保険 (bgm.ts と同じ)
 window.addEventListener('touchend', markInteracted, { once: true, capture: true });
 window.addEventListener('keydown', markInteracted, { once: true, capture: true });
 

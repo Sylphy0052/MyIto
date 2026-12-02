@@ -555,7 +555,10 @@ export class Room {
 
   /** AI GMが決めた答えを確定し、次のラウンドで避けられるよう覚える */
   setAiAnswer(round: DoorsRound, answer: string, memo: string): void {
-    if (this.doors !== round || round.phase !== 'doors-setup') return;
+    if (this.doors !== round || round.phase !== 'doors-setup') {
+      round.endAiAnswer();
+      return;
+    }
     round.setAiAnswer(answer, memo);
     this.aiAnswers = [...this.aiAnswers, answer].slice(-AI_ANSWER_MEMORY);
     this.phase = round.phase;
