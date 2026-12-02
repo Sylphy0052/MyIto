@@ -182,6 +182,7 @@ class ItoEngine implements GameEngine {
     room.order = [];
     room.revealed = 0;
     room.round += 1;
+    room.itoEndedBy = 'open';
     room.notice = '';
     room.phase = 'playing';
     // 締切は AI の例えが揃ってから張る (Room.start が beginRound の後に armDeadlineWhenReady を呼ぶ)
@@ -264,6 +265,8 @@ export class Room {
   cardsPerPlayer = 1;
   /** itoの制限時間 (分)。0 はなし */
   itoTimeLimitMin = 0;
+  /** 直近のitoのラウンドが答え合わせへ進んだ理由。記録用 (ホストのオープンか、時間切れか) */
+  itoEndedBy: 'open' | 'timeup' = 'open';
   topic = randomTopic();
   topicSource: TopicSource = 'random';
   topicCandidates: string[] = [];
@@ -840,6 +843,7 @@ export class Room {
     // AIの例えは待たない。作り終えていない例えは空のまま答え合わせへ進む
     if (this.itoAi.isGeneratingHints()) parts.push('AIの例えは間に合いませんでした。');
     this.itoAi.endPlaying();
+    this.itoEndedBy = 'timeup';
     this.notice = parts.join('');
     this.engine.open(REVEAL_INTERVAL_MS, () => this.onTimeUp?.());
     this.onTimeUp?.();

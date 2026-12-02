@@ -16,4 +16,12 @@ services:
       ASK_MODEL: ${ASK_MODEL:-}
       # 10の扉のAI GM用のモデル。未設定なら gpt-6-luna-thinking
       DOORS_MODEL: ${DOORS_MODEL:-}
+      # 遊んだ内容をJSONLで追記する先。空にすると記録しない (docs/knowledge/game-log-retrieval.md)
+      GAME_LOG_DIR: ${GAME_LOG_DIR-/app/logs}
+    volumes:
+      # コンテナを入れ替えても記録が残るようにする。compose rm -f では消えず、compose down -v で消える
+      - gamelog:/app/logs
     restart: unless-stopped
+
+volumes:
+  gamelog:

@@ -20,6 +20,9 @@ COPY --from=build /app/dist ./dist
 ARG GIT_COMMIT=unknown
 LABEL org.opencontainers.image.revision=$GIT_COMMIT
 
+# 遊んだ内容の記録 (GAME_LOG_DIR) の置き場所。named volume をここへ載せると、イメージ内の所有者 (node) を引き継ぐ
+RUN mkdir -p /app/logs && chown node:node /app/logs
+
 USER node
 EXPOSE 47213
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \

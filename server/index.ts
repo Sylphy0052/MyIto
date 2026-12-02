@@ -22,6 +22,8 @@ import type { DoorsRound } from './doors';
 import { answerQuestion, generateSecretAnswer, judgeGuess, type HistoryItem, type Judgement, type SecretAnswer } from './doorsAi';
 import { AI_REPLY_FAILED, generateHints, generateReply, type ItoAiJob } from './itoAi';
 import { normalizeText } from '../shared/normalize';
+import { gameLog } from './gameLog';
+import { logRoomChange, playerName, roundSnapshot } from './roundLog';
 
 const PORT = Number(process.env.PORT ?? 47213);
 const HOST_GRACE_MS = 30_000;
@@ -264,6 +266,7 @@ function createKey(socket: GameSocket): string {
 
 function broadcast(room: Room): void {
   room.lastActiveAt = Date.now();
+  logRoomChange(room);
   if (room.phase !== 'lobby') playedRooms.add(room.code);
   // 状態が変わるたびに、AI GMが次にすることがあるかを見る。処理中の印は配信の前に付ける
   driveAiGm(room);
@@ -480,8 +483,8 @@ function isDoorsFlooding(socket: GameSocket): boolean {
   return socket.data.doorsWindowCount > DOORS_BURST_MAX;
 }
 
-/** 入室済みソケットの操作を、例外を ack へ変換して実行する */
-function withRoom(socket: GameSocket, fn: (room: Room, playerId: string, payload: Payload) => void) {
+/** 入室済みソケットの操作を、例外を ack へ変換して実行する。ev は記録に残すイベント名 */
+function withRoom(socket: GameSocket, ev: string, fn: (room: Room, playerId: string, payload: Payload) => void) {
   return (...args: unknown[]) => {
     const last = args[args.length - 1];
     const ack: Ack = typeof last === 'function' ? (last as Ack) : () => {};
@@ -492,11 +495,17 @@ function withRoom(socket: GameSocket, fn: (room: Room, playerId: string, payload
     const room = code ? rooms.get(code) : undefined;
     if (!room || !playerId) return ack({ ok: false, error: 'ルームに入っていません' });
     room.lastActionAt = Date.now();
+    const who = { pid: playerId, name: playerName(room, playerId), payload };
+    let isLogged = false;
     try {
       fn(room, playerId, payload);
+      // 操作の記録は配信より先に書く (配信で起きる ito:result などが操作の後に並ぶように)
+      gameLog(ev, room.code, { ...who, ok: true });
+      isLogged = true;
       broadcast(room);
       ack({ ok: true });
     } catch (e) {
+      if (!isLogged) gameLog(ev, room.code, { ...who, ok: false, error: errorMessage(e) });
       ack({ ok: false, error: errorMessage(e) });
     }
   };
@@ -511,6 +520,7 @@ function detach(socket: GameSocket): void {
   const room = code ? rooms.get(code) : undefined;
   if (!room || !playerId || isPlayerOnline(room.code, playerId)) return;
   room.setConnected(playerId, false);
+  gameLog('room:disconnect', room.code, { pid: playerId, name: playerName(room, playerId) });
   broadcast(room);
   if (playerId === room.hostId) {
     setTimeout(() => {
@@ -534,6 +544,7 @@ function enter(socket: GameSocket, room: Room, name: string, token: unknown, ack
     // 放置で切られた後に再接続ボタンで戻ったとき (isManual) は人の操作なので数える。数えないと次の掃除でまた切られる
     const isRejoin = typeof token === 'string' && room.players.some((p) => p.token === token);
     const player = room.join(name, typeof token === 'string' ? token : undefined);
+    gameLog('room:join', room.code, { pid: player.id, name: player.name, isRejoin, isManual });
     if (!isRejoin || isManual) room.lastActionAt = Date.now();
     if (socket.data.code !== room.code || socket.data.playerId !== player.id) detach(socket);
     socket.data.code = room.code;
@@ -544,6 +555,7 @@ function enter(socket: GameSocket, room: Room, name: string, token: unknown, ack
     broadcast(room);
     probeOtherSeatSockets(socket, room.code, player.id);
   } catch (e) {
+    gameLog('room:join', room.code, { name, ok: false, error: errorMessage(e) });
     ack({ ok: false, error: errorMessage(e) });
   }
 }
@@ -618,6 +630,7 @@ io.on('connection', (socket: GameSocket) => {
     const room = new Room(code);
     room.onTimeUp = () => broadcast(room);
     rooms.set(room.code, room);
+    gameLog('room:create', room.code, { name });
     enter(socket, room, name, undefined, ack);
   });
 
@@ -633,6 +646,7 @@ io.on('connection', (socket: GameSocket) => {
     if (!isSeatHolder && !hasKey) {
       const blockedSec = joinBlockedSec(limitKey, now);
       if (blockedSec > 0) {
+        gameLog('room:join', code || undefined, { ok: false, error: 'blocked', blockedSec });
         return ack({
           ok: false,
           error: `ルームコードの入力が多すぎます。${blockedSec}秒ほど待ってください`,
@@ -643,6 +657,7 @@ io.on('connection', (socket: GameSocket) => {
     }
     if (!room) {
       recordJoinFailure(limitKey, code, now);
+      gameLog('room:join', code || undefined, { ok: false, error: 'ルームが見つかりません' });
       return ack({ ok: false, error: 'ルームが見つかりません' });
     }
     enter(socket, room, cleanText(p?.name, LIMITS.name), p?.token, ack, p?.manual === true);
@@ -656,6 +671,7 @@ io.on('connection', (socket: GameSocket) => {
     if (code) void socket.leave(code);
     // 同じ席の別タブが残っていれば席はそのまま
     if (room && playerId && !isPlayerOnline(room.code, playerId)) {
+      gameLog('room:leave', room.code, { pid: playerId, name: playerName(room, playerId) });
       room.leave(playerId);
       watchGm(room, playerId);
       broadcast(room);
@@ -665,31 +681,31 @@ io.on('connection', (socket: GameSocket) => {
 
   socket.on(
     'settings',
-    withRoom(socket, (room, pid, p) => room.setSettings(pid, p)),
+    withRoom(socket, 'settings', (room, pid, p) => room.setSettings(pid, p)),
   );
   socket.on(
     'topic:random',
-    withRoom(socket, (room, pid) => room.randomizeTopic(pid)),
+    withRoom(socket, 'topic:random', (room, pid) => room.randomizeTopic(pid)),
   );
   socket.on(
     'topic:set',
-    withRoom(socket, (room, pid, p) => room.setTopic(pid, cleanText(p.topic, LIMITS.topic), 'custom')),
+    withRoom(socket, 'topic:set', (room, pid, p) => room.setTopic(pid, cleanText(p.topic, LIMITS.topic), 'custom')),
   );
   socket.on(
     'topic:suggest',
-    withRoom(socket, (room, pid, p) => room.suggestTopic(pid, cleanText(p.topic, LIMITS.topic))),
+    withRoom(socket, 'topic:suggest', (room, pid, p) => room.suggestTopic(pid, cleanText(p.topic, LIMITS.topic))),
   );
   socket.on(
     'topic:suggest-withdraw',
-    withRoom(socket, (room, pid, p) => room.withdrawSuggestion(pid, p.id)),
+    withRoom(socket, 'topic:suggest-withdraw', (room, pid, p) => room.withdrawSuggestion(pid, p.id)),
   );
   socket.on(
     'topic:dismiss',
-    withRoom(socket, (room, pid, p) => room.dismissSuggestion(pid, p.id)),
+    withRoom(socket, 'topic:dismiss', (room, pid, p) => room.dismissSuggestion(pid, p.id)),
   );
   socket.on(
     'topic:ai',
-    withRoom(socket, (room, pid, p) => {
+    withRoom(socket, 'topic:ai', (room, pid, p) => {
       if (pid !== room.hostId) throw new GameError('ホストだけが操作できます');
       if (room.phase !== 'lobby') throw new GameError('お題はロビーでだけ変更できます');
       if (room.aiBusy) throw new GameError('AIがお題を考え中です');
@@ -729,119 +745,121 @@ io.on('connection', (socket: GameSocket) => {
   );
   socket.on(
     'topic:pick',
-    withRoom(socket, (room, pid, p) => room.pickCandidate(pid, p.index)),
+    withRoom(socket, 'topic:pick', (room, pid, p) => room.pickCandidate(pid, p.index)),
   );
   socket.on(
     'start',
-    withRoom(socket, (room, pid) => room.start(pid)),
+    withRoom(socket, 'start', (room, pid) => room.start(pid)),
   );
   socket.on(
     'hint',
-    withRoom(socket, (room, pid, p) => room.setHint(pid, p.cardId, cleanText(p.hint, LIMITS.hint))),
+    withRoom(socket, 'hint', (room, pid, p) => room.setHint(pid, p.cardId, cleanText(p.hint, LIMITS.hint))),
   );
   socket.on(
     'place',
-    withRoom(socket, (room, pid, p) => room.place(pid, p.cardId, p.toIndex)),
+    withRoom(socket, 'place', (room, pid, p) => room.place(pid, p.cardId, p.toIndex)),
   );
   socket.on(
     'unplace',
-    withRoom(socket, (room, pid, p) => room.unplace(pid, p.cardId)),
+    withRoom(socket, 'unplace', (room, pid, p) => room.unplace(pid, p.cardId)),
   );
   socket.on(
     'move',
-    withRoom(socket, (room, _pid, p) => room.move(p.cardId, p.toIndex)),
+    withRoom(socket, 'move', (room, _pid, p) => room.move(p.cardId, p.toIndex)),
   );
   socket.on(
     'open',
-    withRoom(socket, (room, pid) => room.open(pid, () => broadcast(room))),
+    withRoom(socket, 'open', (room, pid) => room.open(pid, () => broadcast(room))),
   );
   socket.on(
     'lobby',
-    withRoom(socket, (room, pid, p) => room.backToLobby(pid, p.abort)),
+    withRoom(socket, 'lobby', (room, pid, p) => room.backToLobby(pid, p.abort)),
   );
 
   // ---- itoのAI参加者 ----
   socket.on(
     'ai:add',
-    withRoom(socket, (room, pid) => room.addAi(pid)),
+    withRoom(socket, 'ai:add', (room, pid) => room.addAi(pid)),
   );
   socket.on(
     'ai:remove',
-    withRoom(socket, (room, pid, p) => room.removeAi(pid, p.aiId)),
+    withRoom(socket, 'ai:remove', (room, pid, p) => room.removeAi(pid, p.aiId)),
   );
   socket.on(
     'ai:ask',
-    withRoom(socket, (room, pid, p) =>
+    withRoom(socket, 'ai:ask', (room, pid, p) =>
       withAiRequestQuota(limitKey, () => room.askAi(pid, p.aiId, cleanText(p.question, LIMITS.aiQuestion))),
     ),
   );
   socket.on(
     'ai:regen',
-    withRoom(socket, (room, pid, p) => withAiRequestQuota(limitKey, () => room.regenAiHints(pid, p.aiId))),
+    withRoom(socket, 'ai:regen', (room, pid, p) => withAiRequestQuota(limitKey, () => room.regenAiHints(pid, p.aiId))),
   );
 
   // ---- 10の扉 ----
   socket.on(
     'mode',
-    withRoom(socket, (room, pid, p) => room.setMode(pid, p.mode)),
+    withRoom(socket, 'mode', (room, pid, p) => room.setMode(pid, p.mode)),
   );
   socket.on(
     'doors:settings',
-    withRoom(socket, (room, pid, p) => room.setDoorsSettings(pid, p)),
+    withRoom(socket, 'doors:settings', (room, pid, p) => room.setDoorsSettings(pid, p)),
   );
   socket.on(
     'doors:reroll-gm',
-    withRoom(socket, (room, pid) => room.rerollGm(pid)),
+    withRoom(socket, 'doors:reroll-gm', (room, pid) => room.rerollGm(pid)),
   );
   socket.on(
     'doors:answer',
-    withRoom(socket, (room, pid, p) => room.doorsAction((d) => d.setAnswer(pid, cleanText(p.answer, LIMITS.doorsAnswer)))),
+    withRoom(socket, 'doors:answer', (room, pid, p) => room.doorsAction((d) => d.setAnswer(pid, cleanText(p.answer, LIMITS.doorsAnswer)))),
   );
   /** 提案・承認・取り消しは連打されやすいので、全体の上限に加えて専用の上限を掛ける */
-  const burst = (fn: (room: Room, pid: string, p: Payload) => void) =>
-    withRoom(socket, (room, pid, p) => {
+  const burst = (ev: string, fn: (room: Room, pid: string, p: Payload) => void) =>
+    withRoom(socket, ev, (room, pid, p) => {
       if (isDoorsFlooding(socket)) throw new GameError('操作が多すぎます。少し待ってください');
       fn(room, pid, p);
     });
   socket.on(
     'doors:propose',
-    burst((room, pid, p) => room.doorsAction((d, seats) => d.propose(pid, seats, p.kind, cleanText(p.text, LIMITS.doorsProposal)))),
+    burst('doors:propose', (room, pid, p) =>
+      room.doorsAction((d, seats) => d.propose(pid, seats, p.kind, cleanText(p.text, LIMITS.doorsProposal))),
+    ),
   );
   socket.on(
     'doors:approve',
-    burst((room, pid, p) => room.doorsAction((d, seats) => d.approve(pid, seats, p.id))),
+    burst('doors:approve', (room, pid, p) => room.doorsAction((d, seats) => d.approve(pid, seats, p.id))),
   );
   socket.on(
     'doors:cancel',
-    burst((room, pid, p) => room.doorsAction((d, seats) => d.cancel(pid, seats, p.id))),
+    burst('doors:cancel', (room, pid, p) => room.doorsAction((d, seats) => d.cancel(pid, seats, p.id))),
   );
   socket.on(
     'doors:reply',
-    withRoom(socket, (room, pid, p) => room.doorsAction((d) => d.reply(pid, p.id, p.reply, p.lie))),
+    withRoom(socket, 'doors:reply', (room, pid, p) => room.doorsAction((d) => d.reply(pid, p.id, p.reply, p.lie))),
   );
   socket.on(
     'doors:correct',
-    withRoom(socket, (room, pid, p) => room.doorsAction((d) => d.correct(pid, p.id, p.reply, p.lie))),
+    withRoom(socket, 'doors:correct', (room, pid, p) => room.doorsAction((d) => d.correct(pid, p.id, p.reply, p.lie))),
   );
   socket.on(
     'doors:reject',
-    withRoom(socket, (room, pid, p) => room.doorsAction((d) => d.reject(pid, p.id))),
+    withRoom(socket, 'doors:reject', (room, pid, p) => room.doorsAction((d) => d.reject(pid, p.id))),
   );
   socket.on(
     'doors:extend',
-    withRoom(socket, (room, pid, p) => room.doorsAction((d) => d.extend(pid === room.hostId || pid === d.gmId, p.delta))),
+    withRoom(socket, 'doors:extend', (room, pid, p) => room.doorsAction((d) => d.extend(pid === room.hostId || pid === d.gmId, p.delta))),
   );
   socket.on(
     'doors:extend-time',
-    withRoom(socket, (room, pid) => room.doorsAction((d) => d.extendTime(pid === room.hostId || pid === d.gmId))),
+    withRoom(socket, 'doors:extend-time', (room, pid) => room.doorsAction((d) => d.extendTime(pid === room.hostId || pid === d.gmId))),
   );
   socket.on(
     'doors:ai-retry',
-    withRoom(socket, (room, pid) => room.doorsAction((d) => d.retryAi(pid === room.hostId))),
+    withRoom(socket, 'doors:ai-retry', (room, pid) => room.doorsAction((d) => d.retryAi(pid === room.hostId))),
   );
   socket.on(
     'doors:extend-request',
-    withRoom(socket, (room, pid) => room.doorsAction((d, seats) => d.requestExtend(pid, seats))),
+    withRoom(socket, 'doors:extend-request', (room, pid) => room.doorsAction((d, seats) => d.requestExtend(pid, seats))),
   );
 
   socket.on('disconnect', () => detach(socket));
@@ -852,6 +870,7 @@ setInterval(() => {
   for (const [code, room] of rooms) {
     const idleMs = playedRooms.has(code) ? ROOM_IDLE_MS : UNPLAYED_ROOM_IDLE_MS;
     if (!room.hasConnected() && now - room.lastActiveAt > idleMs) {
+      gameLog('room:close', code, { reason: 'idle', round: roundSnapshot(room) ?? undefined });
       room.dispose();
       rooms.delete(code);
       playedRooms.delete(code);
@@ -889,6 +908,13 @@ function shutdown(signal: NodeJS.Signals): void {
     return;
   }
   shuttingDown = true;
+  gameLog('server:shutdown', undefined, {
+    signal,
+    rooms: [...rooms.values()].flatMap((r) => {
+      const round = roundSnapshot(r);
+      return round ? [{ room: r.code, round }] : [];
+    }),
+  });
   console.log(`received ${signal}: notifying ${io.engine.clientsCount} clients and shutting down`);
   const notice: ShutdownNotice = { reason: 'restart' };
   io.emit('shutdown', notice);
