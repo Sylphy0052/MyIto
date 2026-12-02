@@ -72,7 +72,10 @@ async function makeRoom() {
   }
   await shot(host, 'ito-2-place');
   await host.getByRole('button', { name: /^オープン/ }).click();
-  await host.locator('.card-verdict').first().waitFor({ timeout: 10000 });
+  // めくり途中を撮らないよう、全員ぶんのOK/NGが付くまで待つ
+  await host.waitForFunction((n) => document.querySelectorAll('.card-verdict').length >= n, players.length, {
+    timeout: 15000,
+  });
   await shot(host, 'ito-3-open');
   for (const p of players) await p.context().close();
 }

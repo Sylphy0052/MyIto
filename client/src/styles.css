@@ -1601,6 +1601,8 @@ button.ai-busy {
   position: absolute;
   top: var(--sp-3);
   right: var(--sp-3);
+  /* タイトル上の飾りカード (.entry-deco-card) より前に出す */
+  z-index: 2;
 }
 dialog.howto {
   width: min(720px, 100%);
