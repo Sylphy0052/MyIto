@@ -2,7 +2,7 @@ import { m, type Variants } from 'motion/react';
 import {
   DOORS_AI_MODELS,
   DOORS_AI_MODEL_LABEL,
-  DOORS_TIME_LIMITS,
+  TIME_LIMITS,
   DOORS_TURN_LIMITS,
   LIMITS,
   type DoorsAiModel,
@@ -135,7 +135,7 @@ export function DoorsSettingsForm({ view, act, variants }: { view: RoomView; act
         </select>
         <span className="label">制限時間</span>
         <select value={s.timeLimitMin} onChange={(e) => act('doors:settings', { timeLimitMin: Number(e.target.value) })}>
-          {DOORS_TIME_LIMITS.map((n) => (
+          {TIME_LIMITS.map((n) => (
             <option key={n} value={n}>
               {n === 0 ? 'なし' : `${n}分`}
             </option>

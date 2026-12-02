@@ -36,8 +36,8 @@ export const LIMITS = {
 export const DOORS_DEFAULT_QUESTIONS = 10;
 /** ロビーで決めるラウンドの制限時間の上限 (分) */
 export const DOORS_MAX_TIME_LIMIT_MIN = 60;
-/** ラウンドの制限時間 (分)。0 はなし、ほかは 1〜60 分を 1 分刻み */
-export const DOORS_TIME_LIMITS: readonly number[] = Array.from({ length: DOORS_MAX_TIME_LIMIT_MIN + 1 }, (_, i) => i);
+/** ラウンドの制限時間 (分)。0 はなし、ほかは 1〜60 分を 1 分刻み。10の扉とitoで使う */
+export const TIME_LIMITS: readonly number[] = Array.from({ length: DOORS_MAX_TIME_LIMIT_MIN + 1 }, (_, i) => i);
 
 /** 1手番の制限時間 (秒)。0 はなし、ほかは 10〜180 秒を 10 秒刻み */
 export const DOORS_TURN_LIMITS: readonly number[] = [0, ...Array.from({ length: 18 }, (_, i) => (i + 1) * 10)];
@@ -196,6 +196,10 @@ export interface RoomView {
   /** 10の扉のラウンド中と結果画面だけ入る */
   doors: DoorsView | null;
   cardsPerPlayer: number;
+  /** itoの制限時間 (分)。0 はなし */
+  itoTimeLimitMin: number;
+  /** itoのplaying中で制限時間があるときだけ、締切までの残りミリ秒 */
+  itoTimeLeftMs: number | null;
   topic: string;
   topicSource: TopicSource;
   /** 直近のAI生成で出たお題の候補。ホストがここから選ぶ */
@@ -255,7 +259,7 @@ export interface ClientEventPayloads {
   create: Fields<'name'>;
   join: Fields<'code' | 'name' | 'token' | 'key'>;
   leave: Empty;
-  settings: Fields<'cardsPerPlayer'>;
+  settings: Fields<'cardsPerPlayer' | 'timeLimitMin'>;
   'topic:random': Empty;
   'topic:set': Fields<'topic'>;
   'topic:suggest': Fields<'topic'>;

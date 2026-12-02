@@ -20,12 +20,10 @@ function formatLeft(ms: number): string {
 }
 
 /**
- * 合計の残り時間 (質問・最終解答の段階)。GMの回答待ちの間は止める。サーバは締切の時刻でなく残りミリ秒を送るので、受け取った時点から手元の時計で数え直す
- * (端末の時計のずれに左右されない)。残り1分で色を変え、残り10秒で脈打たせる (reduced-motionでは色だけ)
+ * サーバが送る残りミリ秒を、受け取った時点から手元の時計で数え直す (端末の時計のずれに左右されない)。
+ * received が null か止まっている間は数えず、受け取った値のまま返す
  */
-export function TimeLeft({ doors }: { doors: DoorsView }) {
-  const received = doors.timeLeftMs;
-  const isPaused = doors.isTimePaused;
+export function useCountdown(received: number | null, isPaused: boolean): number | null {
   // 受け取った値と、そのとき手元で測った時刻。新しい値が届いたその描画で基準を替える (古い基準で1回描かない)
   // 止まっている間は受け取った値のまま。再開したときに基準の時刻を取り直すため、isPaused も依存に入れる
   const base = useMemo(() => ({ left: received, at: performance.now() }), [received, isPaused]);
@@ -36,11 +34,33 @@ export function TimeLeft({ doors }: { doors: DoorsView }) {
     const timer = window.setInterval(() => setNow(performance.now()), TICK_MS);
     return () => window.clearInterval(timer);
   }, [isTicking]);
+  if (received === null) return null;
+  return isPaused ? received : Math.max(0, (base.left ?? received) - (Math.max(now, base.at) - base.at));
+}
+
+/** itoの残り時間 (playing の間だけ)。制限時間が無いか playing でないときは何も出さない。10の扉と同じ色分け */
+export function ItoTimeLeft({ timeLeftMs }: { timeLeftMs: number | null }) {
+  const left = useCountdown(timeLeftMs, false);
+  if (left === null) return null;
+  return (
+    <span className={`time-left ${toneOf(left)}`} role="timer" aria-label={`残り時間 ${formatLeft(left)}`}>
+      残り <strong>{formatLeft(left)}</strong>
+    </span>
+  );
+}
+
+/**
+ * 合計の残り時間 (質問・最終解答の段階)。GMの回答待ちの間は止める。残り1分で色を変え、残り10秒で脈打たせる (reduced-motionでは色だけ)
+ */
+export function TimeLeft({ doors }: { doors: DoorsView }) {
+  const received = doors.timeLeftMs;
+  const isPaused = doors.isTimePaused;
+  const counted = useCountdown(received, isPaused);
 
   if (doors.timeLimitMin === 0) return null;
   // 残りを数えない段階。質問の段階の時間切れ中だけ「時間切れ」と出し、それ以外 (答えの確定前・終了後) は何も出さない
   if (received === null) return doors.isTimeUp ? <span className="time-left is-up">時間切れ</span> : null;
-  const left = isPaused ? received : Math.max(0, (base.left ?? received) - (Math.max(now, base.at) - base.at));
+  const left = counted ?? received;
   const tone = isPaused ? '' : toneOf(left);
   return (
     <span className={`time-left ${tone}`} role="timer" aria-label={`残り時間 ${formatLeft(left)}`}>

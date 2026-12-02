@@ -2,7 +2,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import {
   DOORS_AI_MODELS,
   DOORS_DEFAULT_QUESTIONS,
-  DOORS_TIME_LIMITS,
+  TIME_LIMITS,
   DOORS_TURN_LIMITS,
   LIMITS,
   isReadyToOpen,
@@ -15,7 +15,7 @@ import {
   type TopicSuggestionView,
 } from '../shared/types';
 import { randomTopic } from './topics';
-import { DoorsEngine, type DoorsRound, type Seat } from './doors';
+import { DOORS_MINUTE_MS, DoorsEngine, type DoorsRound, type Seat } from './doors';
 import { GameError } from './errors';
 import { DOORS_MODEL, isAskConfigured } from './ai';
 
@@ -25,6 +25,8 @@ const AI_ANSWER_MEMORY = 30;
 export { GameError };
 
 const MAX_VALUE = 100;
+/** itoのめくりの間隔 */
+const REVEAL_INTERVAL_MS = 1_200;
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
 
 /** お題の案を同じ人が続けて送れる最短の間隔 */
@@ -103,8 +105,42 @@ export interface GameEngine {
 class ItoEngine implements GameEngine {
   readonly mode = 'ito' as const;
   private revealTimer: NodeJS.Timeout | null = null;
+  private deadlineTimer: NodeJS.Timeout | null = null;
+  /** 締切の時刻 (ms)。0 は締切なし */
+  private deadlineAt = 0;
 
   constructor(private readonly room: Room) {}
+
+  /** playing 中で制限時間があるときだけ、締切までの残りミリ秒 */
+  timeLeftMs(): number | null {
+    if (this.deadlineAt <= 0 || this.room.phase !== 'playing') return null;
+    return Math.max(0, this.deadlineAt - Date.now());
+  }
+
+  /** 制限時間があれば、ラウンドの締切のタイマーを張る。発火時は同じラウンドの playing かを確かめる */
+  private armDeadline(): void {
+    this.stopDeadline();
+    const limitMs = this.room.itoTimeLimitMin * DOORS_MINUTE_MS;
+    if (limitMs <= 0) return;
+    const round = this.room.round;
+    this.deadlineAt = Date.now() + limitMs;
+    this.deadlineTimer = setTimeout(() => {
+      this.deadlineTimer = null;
+      this.deadlineAt = 0;
+      if (this.room.round !== round || this.room.phase !== 'playing') return;
+      try {
+        this.room.timeUp();
+      } catch (e) {
+        console.error('ito time-up failed', e);
+      }
+    }, limitMs);
+  }
+
+  private stopDeadline(): void {
+    if (this.deadlineTimer) clearTimeout(this.deadlineTimer);
+    this.deadlineTimer = null;
+    this.deadlineAt = 0;
+  }
 
   randomTopic(prev?: string): string {
     return randomTopic(prev);
@@ -137,11 +173,13 @@ class ItoEngine implements GameEngine {
     room.round += 1;
     room.notice = '';
     room.phase = 'playing';
+    this.armDeadline();
   }
 
   /** 左から1枚ずつめくる */
   open(intervalMs: number, onStep: () => void): void {
     const room = this.room;
+    this.stopDeadline();
     room.phase = 'revealing';
     room.revealed = 0;
     this.revealTimer = setInterval(() => {
@@ -161,6 +199,7 @@ class ItoEngine implements GameEngine {
   stopTimers(): void {
     if (this.revealTimer) clearInterval(this.revealTimer);
     this.revealTimer = null;
+    this.stopDeadline();
   }
 
   reset(): void {
@@ -201,6 +240,8 @@ export class Room {
   /** AI GMがこのルームで使った答え (古い順) */
   aiAnswers: string[] = [];
   cardsPerPlayer = 1;
+  /** itoの制限時間 (分)。0 はなし */
+  itoTimeLimitMin = 0;
   topic = randomTopic();
   topicSource: TopicSource = 'random';
   topicCandidates: string[] = [];
@@ -216,8 +257,8 @@ export class Room {
   order: string[] = [];
   revealed = 0;
   lastActiveAt = Date.now();
-  /** 時間切れの処理が済んだあとの配信 (server/index.ts が入れる) */
-  onDoorsTimeUp: (() => void) | null = null;
+  /** 時間切れの処理 (10の扉・ito) とitoのめくりが進んだあとの配信 (server/index.ts が入れる) */
+  onTimeUp: (() => void) | null = null;
 
   constructor(code: string) {
     this.code = code;
@@ -365,11 +406,19 @@ export class Room {
 
   // ---- ロビー ----
 
-  setSettings(playerId: string, cardsPerPlayer: unknown): void {
+  /** itoの設定。undefined・null・空文字は「送られていない」として無視する (Number(null) は 0 になるため) */
+  setSettings(playerId: string, p: { cardsPerPlayer?: unknown; timeLimitMin?: unknown }): void {
     this.requireHost(playerId);
     if (this.phase !== 'lobby') throw new GameError('ロビーでだけ変更できます');
-    const n = Number(cardsPerPlayer);
-    if (Number.isInteger(n) && n >= 1 && n <= LIMITS.maxCardsPerPlayer) this.cardsPerPlayer = n;
+    const given = (v: unknown): boolean => v !== undefined && v !== null && v !== '';
+    if (given(p.cardsPerPlayer)) {
+      const n = Number(p.cardsPerPlayer);
+      if (Number.isInteger(n) && n >= 1 && n <= LIMITS.maxCardsPerPlayer) this.cardsPerPlayer = n;
+    }
+    if (given(p.timeLimitMin)) {
+      const n = Number(p.timeLimitMin);
+      if (TIME_LIMITS.includes(n)) this.itoTimeLimitMin = n;
+    }
   }
 
   setTopic(playerId: string, topic: string, source: TopicSource): void {
@@ -459,7 +508,7 @@ export class Room {
     if (typeof p.gmId === 'string' && (p.gmId === '' || this.players.some((x) => x.id === p.gmId))) next.gmId = p.gmId;
     if (isIndex(p.questions, LIMITS.doorsMaxQuestions) && p.questions >= 1) next.questions = p.questions;
     if (isIndex(p.maxLies, LIMITS.doorsMaxLies)) next.maxLies = p.maxLies;
-    if (typeof p.timeLimitMin === 'number' && DOORS_TIME_LIMITS.includes(p.timeLimitMin)) next.timeLimitMin = p.timeLimitMin;
+    if (typeof p.timeLimitMin === 'number' && TIME_LIMITS.includes(p.timeLimitMin)) next.timeLimitMin = p.timeLimitMin;
     if (typeof p.turnLimitSec === 'number' && DOORS_TURN_LIMITS.includes(p.turnLimitSec)) next.turnLimitSec = p.turnLimitSec;
     const model = DOORS_AI_MODELS.find((m) => m === p.aiModel);
     if (model) next.aiModel = model;
@@ -611,7 +660,7 @@ export class Room {
   }
 
   /** 全員が置き終わったら、左から1枚ずつめくる。onStep は1枚めくるたびに呼ぶ */
-  open(playerId: string, intervalMs: number, onStep: () => void): void {
+  open(playerId: string, onStep: () => void): void {
     this.requireHost(playerId);
     if (this.phase !== 'playing') throw new GameError('いまはオープンできません');
     if (!isReadyToOpen(this.cards, this.players)) throw new GameError('全員のカードが置かれてからオープンしてください');
@@ -620,7 +669,27 @@ export class Room {
     if (absent.length > 0) {
       this.notice = `${absent.map((p) => p.name).join('、')} さんが不在のため、列に置かれていない手札は答え合わせに含めません`;
     }
-    this.engine.open(intervalMs, onStep);
+    this.engine.open(REVEAL_INTERVAL_MS, onStep);
+  }
+
+  /**
+   * itoの時間切れ。接続中の人の未配置の手札を列の右端へ置き (複数なら順は混ぜる)、そのままめくり始める。
+   * 切断中の人の手札は手動のオープンと同じく答え合わせから外す。place() は本人の手札しか置けないので直接更新する
+   */
+  timeUp(): void {
+    if (this.phase !== 'playing' || this.mode !== 'ito') return;
+    const connected = new Set(this.players.filter((p) => p.connected).map((p) => p.id));
+    const auto = shuffle(this.cards.filter((c) => c.state === 'hand' && connected.has(c.ownerId)));
+    for (const c of auto) c.state = 'placed';
+    this.order = [...this.order, ...auto.map((c) => c.id)];
+    const nameOf = (ids: readonly string[]) => [...new Set(ids)].map((id) => this.players.find((p) => p.id === id)?.name ?? '').join('、');
+    const absent = this.cards.filter((c) => c.state === 'hand').map((c) => c.ownerId);
+    const parts = ['時間切れです。'];
+    if (auto.length > 0) parts.push(`${nameOf(auto.map((c) => c.ownerId))} さんの手札は列の右端へ自動で置きました。`);
+    if (absent.length > 0) parts.push(`${nameOf(absent)} さんが不在のため、列に置かれていない手札は答え合わせに含めません。`);
+    this.notice = parts.join('');
+    this.engine.open(REVEAL_INTERVAL_MS, () => this.onTimeUp?.());
+    this.onTimeUp?.();
   }
 
   // ---- 表示 ----
@@ -646,6 +715,8 @@ export class Room {
       doorsSettings: this.doorsSettings,
       doors: this.doors ? this.doors.viewFor(viewerId, this.seats()) : null,
       cardsPerPlayer: this.cardsPerPlayer,
+      itoTimeLimitMin: this.itoTimeLimitMin,
+      itoTimeLeftMs: this.ito.timeLeftMs(),
       topic: this.topic,
       topicSource: this.topicSource,
       topicCandidates: this.topicCandidates,
