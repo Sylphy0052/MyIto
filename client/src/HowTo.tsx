@@ -50,13 +50,13 @@ function HowToDialog({ open, initialMode, onClose }: DialogProps) {
       onClose={onClose}
       onClick={(e) => {
         // 本文は内側の要素で包んであるので、dialog自身へのクリック = パネルの外 (::backdrop)
-        if (e.target === e.currentTarget) onClose();
+        if (e.target === e.currentTarget) ref.current?.close();
       }}
     >
       <div className="howto-panel">
         <div className="howto-head">
           <h2 id={`${tabsId}-title`}>遊び方</h2>
-          <button type="button" className="small howto-close" onClick={onClose} aria-label="閉じる">
+          <button type="button" className="small howto-close" onClick={() => ref.current?.close()}>
             閉じる
           </button>
         </div>
@@ -91,14 +91,14 @@ interface ButtonProps {
   className?: string;
 }
 
-/** 「遊び方」ボタンと、押すと開くモーダル。閉じるとdialogがボタンへフォーカスを戻す */
-export function HowToButton({ mode = 'ito', className = '' }: ButtonProps) {
+/** 「遊び方」ボタンと、押すと開くモーダル。閉じたらボタンへフォーカスを戻す */
+export function HowToButton({ mode = 'ito', className }: ButtonProps) {
   const [open, setOpen] = useState(false);
   const btnRef = useRef<HTMLButtonElement>(null);
 
   return (
     <>
-      <button ref={btnRef} type="button" className={`small ${className}`} onClick={() => setOpen(true)}>
+      <button ref={btnRef} type="button" className={['small', className].filter(Boolean).join(' ')} onClick={() => setOpen(true)}>
         遊び方
       </button>
       <HowToDialog

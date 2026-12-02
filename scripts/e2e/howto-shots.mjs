@@ -11,7 +11,15 @@ import { launchChrome } from './lib.mjs';
 const base = process.argv[2] ?? 'http://localhost:47213';
 const out = process.argv[3] ?? new URL('../../client/public/howto', import.meta.url).pathname;
 mkdirSync(out, { recursive: true });
+try {
+  execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' });
+} catch {
+  console.error('ffmpeg (libwebp対応) が必要です。インストールしてから実行してください');
+  process.exit(1);
+}
 const tmp = mkdtempSync(join(tmpdir(), 'howto-'));
+// 撮影やffmpegが途中で失敗しても、一時ディレクトリを残さない
+process.on('exit', () => rmSync(tmp, { recursive: true, force: true }));
 
 const ANSWER = 'ペンギン';
 const WEBP_QUALITY = '80';
@@ -37,7 +45,7 @@ async function enter(page, code) {
     await page.getByRole('button', { name: 'ルームを作る' }).click();
   }
 }
-// ヘッダの下の本体を撮る。ルーム全体を撮ると遊び方のボタンも写るので、.room を使う
+// ルーム全体 (.room、ヘッダ込み) を要素単位で撮る
 const shot = async (page, file) => {
   await page.waitForTimeout(600);
   await page.locator('.room').screenshot({ path: join(tmp, `${file}.png`) });
@@ -58,71 +66,76 @@ async function makeRoom() {
   return { host, a, b };
 }
 
-// ito
-{
-  const { host, a, b } = await makeRoom();
-  await host.getByRole('button', { name: /^配って開始/ }).click();
-  const players = [host, a, b];
-  for (const p of players) await p.getByPlaceholder('例えを書く').first().waitFor({ timeout: 10000 });
-  await players[1].getByPlaceholder('例えを書く').first().fill('朝ごはんの量');
-  await shot(a, 'ito-1-clue');
-  for (const p of players) {
-    await p.getByPlaceholder('例えを書く').first().fill('例え');
-    await p.getByRole('button', { name: '列の右端に置く' }).first().click();
+try {
+  // ito
+  {
+    const { host, a, b } = await makeRoom();
+    await host.getByRole('button', { name: /^配って開始/ }).click();
+    const players = [host, a, b];
+    for (const p of players) await p.getByPlaceholder('例えを書く').first().waitFor({ timeout: 10000 });
+    await players[1].getByPlaceholder('例えを書く').first().fill('朝ごはんの量');
+    await shot(a, 'ito-1-clue');
+    for (const p of players) {
+      await p.getByPlaceholder('例えを書く').first().fill('例え');
+      await p.getByRole('button', { name: '列の右端に置く' }).first().click();
+    }
+    await shot(host, 'ito-2-place');
+    await host.getByRole('button', { name: /^オープン/ }).click();
+    // めくり途中を撮らないよう、全員ぶんのOK/NGが付くまで待つ
+    await host.waitForFunction((n) => document.querySelectorAll('.card-verdict').length >= n, players.length, {
+      timeout: 15000,
+    });
+    await shot(host, 'ito-3-open');
+    for (const p of players) await p.context().close();
   }
-  await shot(host, 'ito-2-place');
-  await host.getByRole('button', { name: /^オープン/ }).click();
-  // めくり途中を撮らないよう、全員ぶんのOK/NGが付くまで待つ
-  await host.waitForFunction((n) => document.querySelectorAll('.card-verdict').length >= n, players.length, {
-    timeout: 15000,
-  });
-  await shot(host, 'ito-3-open');
-  for (const p of players) await p.context().close();
+
+  // 10の扉 (GMはホスト)
+  {
+    const { host, a, b } = await makeRoom();
+    await host.getByRole('radio', { name: '10の扉' }).click();
+    const gmSelect = host.locator('.field-row', { hasText: 'GMの決め方' }).locator('select').first();
+    await gmSelect.selectOption('named');
+    await host.locator('.field-row', { hasText: 'GMの決め方' }).locator('select').nth(1).selectOption({ label: 'ホスト' });
+    await host.getByRole('button', { name: /^開始/ }).click();
+    const answerInput = host.locator('input[placeholder^="答え"]');
+    await answerInput.waitFor({ timeout: 10000 });
+    await answerInput.fill(ANSWER);
+    await shot(host, 'doors-1-answer');
+    // 解答の「正解」は押す前に window.confirm が出る
+    host.on('dialog', (d) => void d.accept());
+    await host.getByRole('button', { name: '確定' }).click();
+
+    await a.locator('input[placeholder^="例"]').fill('生き物ですか?');
+    await a.getByRole('button', { name: '提案' }).click();
+    await b.getByRole('button', { name: 'OK', exact: true }).waitFor({ timeout: 10000 });
+    await shot(b, 'doors-2-propose');
+    await b.getByRole('button', { name: 'OK', exact: true }).click();
+    await host.locator('.reply-button.tone-ok').first().waitFor({ timeout: 10000 });
+    await shot(host, 'doors-3-reply');
+    await host.locator('.reply-button.tone-ok').first().click();
+
+    await a.getByRole('radio', { name: '解答' }).click();
+    await a.locator('input[placeholder^="答え"]').fill(ANSWER);
+    await a.getByRole('button', { name: '提案' }).click();
+    await b.getByRole('button', { name: 'OK', exact: true }).click();
+    await host.locator('.reply-button.tone-ok').first().waitFor({ timeout: 10000 });
+    await host.getByRole('button', { name: /正解/ }).filter({ hasNotText: '不正解' }).first().click();
+    // 遊び方の見出しにも「結果」があるので、結果画面だけにある要素で待つ
+    await a.locator('.result-actions').waitFor({ timeout: 10000 });
+    await shot(a, 'doors-4-result');
+    for (const p of [host, a, b]) await p.context().close();
+  }
+} finally {
+  await browser.close();
 }
-
-// 10の扉 (GMはホスト)
-{
-  const { host, a, b } = await makeRoom();
-  await host.getByRole('radio', { name: '10の扉' }).click();
-  const gmSelect = host.locator('.field-row', { hasText: 'GMの決め方' }).locator('select').first();
-  await gmSelect.selectOption('named');
-  await host.locator('.field-row', { hasText: 'GMの決め方' }).locator('select').nth(1).selectOption({ label: 'ホスト' });
-  await host.getByRole('button', { name: /^開始/ }).click();
-  const answerInput = host.locator('input[placeholder^="答え"]');
-  await answerInput.waitFor({ timeout: 10000 });
-  await answerInput.fill(ANSWER);
-  await shot(host, 'doors-1-answer');
-  // 解答の「正解」は押す前に window.confirm が出る
-  host.on('dialog', (d) => void d.accept());
-  await host.getByRole('button', { name: '確定' }).click();
-
-  await a.locator('input[placeholder^="例"]').fill('生き物ですか?');
-  await a.getByRole('button', { name: '提案' }).click();
-  await b.getByRole('button', { name: 'OK', exact: true }).waitFor({ timeout: 10000 });
-  await shot(b, 'doors-2-propose');
-  await b.getByRole('button', { name: 'OK', exact: true }).click();
-  await host.locator('.reply-button.tone-ok').first().waitFor({ timeout: 10000 });
-  await shot(host, 'doors-3-reply');
-  await host.locator('.reply-button.tone-ok').first().click();
-
-  await a.getByRole('radio', { name: '解答' }).click();
-  await a.locator('input[placeholder^="答え"]').fill(ANSWER);
-  await a.getByRole('button', { name: '提案' }).click();
-  await b.getByRole('button', { name: 'OK', exact: true }).click();
-  await host.locator('.reply-button.tone-ok').first().waitFor({ timeout: 10000 });
-  await host.getByRole('button', { name: /正解/ }).filter({ hasNotText: '不正解' }).first().click();
-  // 遊び方の見出しにも「結果」があるので、結果画面だけにある要素で待つ
-  await a.locator('.result-actions').waitFor({ timeout: 10000 });
-  await shot(a, 'doors-4-result');
-  for (const p of [host, a, b]) await p.context().close();
-}
-
-await browser.close();
 
 // png -> webp
-for (const f of readdirSync(tmp).filter((n) => n.endsWith('.png'))) {
-  const dest = join(out, f.replace(/\.png$/, '.webp'));
-  execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-i', join(tmp, f), '-quality', WEBP_QUALITY, dest]);
-  console.log(`wrote ${dest}`);
+try {
+  for (const f of readdirSync(tmp).filter((n) => n.endsWith('.png'))) {
+    const dest = join(out, f.replace(/\.png$/, '.webp'));
+    execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-i', join(tmp, f), '-quality', WEBP_QUALITY, dest]);
+    console.log(`wrote ${dest}`);
+  }
+} finally {
+  rmSync(tmp, { recursive: true, force: true });
 }
-rmSync(tmp, { recursive: true, force: true });
