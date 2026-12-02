@@ -182,10 +182,11 @@ check(
   await (async () => {
     await propose(rd, 'question', '4件目');
     const noted = await until(rd.getByText('残り回数を超えてストックしています').first().waitFor({ timeout: 5000 }));
+    if (!noted) return false;
     // 取り消した提案は履歴にも残るので、処理中の提案 (.active-list) から消えたかを見る
     const active = rd.locator('.active-list li', { hasText: '4件目' });
     await active.getByRole('button', { name: '取り消し' }).click();
-    return noted && (await until(active.first().waitFor({ state: 'detached', timeout: 5000 })));
+    return until(active.first().waitFor({ state: 'detached', timeout: 5000 }));
   })(),
 );
 // q1: 3人中1人だけOK → 札は 1/3 でGMには届かない。OK済みの人にOKボタンは出ない

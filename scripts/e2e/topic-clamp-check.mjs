@@ -121,7 +121,7 @@ async function openRoom(topic, mode) {
   await host.locator('.topic-text').click();
   await settle(host);
   const open = await metrics(host);
-  check('ito タップで全文が出る (aria-expanded=true、3行より多い)', open.expanded === 'true' && open.lines > 3);
+  check('ito タップで全文が出る (aria-expanded=true、3行より多い)', open.expanded === 'true' && !open.clamped && open.lines > 3);
   await host.screenshot({ path: `${out}/03-ito-long-expanded.png` });
 
   // 全文表示中に幅を変えても (1280幅では3行に収まる)、表示が残り、3行へ戻せる
@@ -176,7 +176,8 @@ async function openRoom(topic, mode) {
 
   await host.locator('.topic-text').click();
   await settle(host);
-  check('10の扉 タップで全文が出る', (await metrics(host)).lines > 3);
+  const doorsOpen = await metrics(host);
+  check('10の扉 タップで全文が出る', !doorsOpen.clamped && doorsOpen.lines > 3);
   await host.screenshot({ path: `${out}/06-doors-long-expanded.png` });
 
   await host.locator('input[placeholder^="答え"]').fill('ペンギン');
