@@ -1690,6 +1690,11 @@ dialog.howto::backdrop {
 .howto-step h4 {
   margin: 0 0 var(--sp-1);
 }
+.howto-figure {
+  display: block;
+  margin-top: var(--sp-2);
+  background: #fff;
+}
 .howto-step img {
   display: block;
   margin-top: var(--sp-2);

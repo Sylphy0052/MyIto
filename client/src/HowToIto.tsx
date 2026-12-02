@@ -1,4 +1,4 @@
-import { Section, Step } from './HowToParts';
+import { Figure, Section, Step } from './HowToParts';
 
 export function HowToIto() {
   return (
@@ -7,6 +7,12 @@ export function HowToIto() {
         <p>
           全員に1〜100の数字が配られます。自分の数字は自分にしか見えません。お題に合わせた「例え」で数字の大きさを伝え合い、全員のカードを小さい順に並べられたら成功です。数字そのものは口にしません。
         </p>
+        <Figure
+          src="ito-diagram.webp"
+          alt="itoの流れの図解。数字が配られる、お題に沿って例えを書く、例えを見比べて小さい順に並べる、オープンして全部小さい順なら成功"
+          width={1200}
+          height={650}
+        />
       </Section>
 
       <Section title="準備">

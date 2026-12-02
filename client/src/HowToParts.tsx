@@ -22,6 +22,19 @@ export function Step({ title, shot, alt = '', children }: StepProps) {
   );
 }
 
+interface FigureProps {
+  /** `client/public/howto/` 配下のファイル名 */
+  src: string;
+  alt: string;
+  width: number;
+  height: number;
+}
+
+/** ルールの流れを1枚で示す図解。width/heightは画像の実寸で、表示幅はCSSで親に合わせる */
+export function Figure({ src, alt, width, height }: FigureProps) {
+  return <img className="howto-figure" src={`/howto/${src}`} alt={alt} width={width} height={height} loading="lazy" />;
+}
+
 export function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className="howto-section">

@@ -1,4 +1,4 @@
-import { Section, Step } from './HowToParts';
+import { Figure, Section, Step } from './HowToParts';
 
 export function HowToDoors() {
   return (
@@ -8,6 +8,12 @@ export function HowToDoors() {
           GM (出題者) がテーマに沿った答えを1つ秘密に決めます。ほかの参加者 (回答者) はYes /
           Noで答えられる質問を重ねて、答えを当てれば勝ちです。質問の回数が決まっていて、使い切ると最終解答を1回だけ出せます。
         </p>
+        <Figure
+          src="doors-diagram.webp"
+          alt="10の扉の流れの図解。GMが答えを秘密に決める、回答者がYes / Noの質問をする、質問回数に上限がありGMは決めた回数まで嘘をつける、質問を使い切ったら最終解答を1回出し当てたら回答者の勝ち"
+          width={1200}
+          height={547}
+        />
       </Section>
 
       <Section title="準備">
