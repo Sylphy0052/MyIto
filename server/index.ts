@@ -47,8 +47,9 @@ const CREATE_MAX_PER_WINDOW = 5;
 // 作っては離れるのを繰り返して、少ないアドレスで MAX_ROOMS を埋められないようにする
 const MAX_UNPLAYED_ROOMS_PER_KEY = 5;
 const MAX_ROOMS = 200;
-// 接続元アドレスごとの同時接続数。同じ回線 (家庭・会議室) で数ルーム遊ぶ使い方は止めない
-const MAX_CONNECTIONS_PER_KEY = 20;
+// 接続元アドレスごとの同時接続数。同じ回線 (家庭・会議室・社内) で数ルーム遊ぶ使い方は止めない。
+// 50 = 17人が各2〜3タブでも収まる。1部屋14席で3部屋満員でも42本
+const MAX_CONNECTIONS_PER_KEY = 50;
 // 存在しないコードへの join の失敗は、接続元アドレスごとのトークンバケットで制限する (コードの総当たり対策)。
 // 容量 JOIN_FAIL_BUCKET_MAX、JOIN_FAIL_REFILL_MS ごとに1回復するので、総当たりは毎分10件まで。
 // 枠を減らすのは異なるコードへの失敗だけで、同じコードは JOIN_FAIL_SAME_CODE_MS の間は1回と数える
