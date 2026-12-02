@@ -130,11 +130,12 @@ const placeMine = (p) => p.getByRole('button', { name: '列の右端に置く' }
   await placeMine(g);
   await h.getByRole('button', { name: /^オープン/ }).click();
   check('締切前のオープン: 結果画面へ進む', await until(h.locator('.result').waitFor({ timeout: 6000 })));
-  // 開始から9秒以上たつまで待ち、締切 (6秒) を過ぎても結果画面のままかを見る
+  // 結果画面に着いてからさらに6秒待つ。開始からは締切 (6秒) を必ず過ぎるので、その後も結果画面のままかを見る
   await h.waitForTimeout(6000);
   const body = (await h.locator('body').textContent()) ?? '';
   check('締切前のオープン: 締切を過ぎても時間切れが出ない', !body.includes('時間切れ'));
   check('締切前のオープン: 結果画面のまま', (await h.locator('.result').count()) > 0);
+  check('締切前のオープン: めくりが終わっている', !body.includes('めくっています'));
 }
 
 // 制限なし (既定): 残り時間が出ず、締切相当の時間を過ぎても playing のまま
