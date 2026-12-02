@@ -49,18 +49,30 @@ const reset = (m) => {
   mode = m;
 };
 
-console.log(`--- 1. 同時実行の上限 (上限 ${ai.MAX_CONCURRENT_CALLS}, 6件を同時に送る) ---`);
+// 上限を超えて断られることを見るため、上限より2件多く送る
+const burst = ai.MAX_CONCURRENT_CALLS + 2;
+console.log(`--- 1. 同時実行の上限 (上限 ${ai.MAX_CONCURRENT_CALLS}, ${burst}件を同時に送る) ---`);
 reset('slow');
-const rs = await Promise.allSettled(Array.from({ length: 6 }, () => ask()));
+const rs = await Promise.allSettled(Array.from({ length: burst }, () => ask()));
 rs.forEach((r, i) => log(`#${i} ${r.status}${r.status === 'rejected' ? ` ${r.reason.constructor.name}: ${r.reason.message}` : ''}`));
-log(
-  `ASK到達 ${hits.length}件, 同時処理の最大 ${peak}, 断られた ${rs.filter((r) => r.status === 'rejected' && r.reason instanceof ai.AiLimitError).length}件`,
-);
+const limitRejected = rs.filter((r) => r.status === 'rejected' && r.reason instanceof ai.AiLimitError).length;
+const reached = hits.length;
+log(`ASK到達 ${reached}件, 同時処理の最大 ${peak}, 断られた ${limitRejected}件`);
 const after = await ask().then(
   () => 'ok',
   (e) => e.message,
 );
 log(`完了後の再呼出: ${after} (枠が戻っている)`);
+// 節1は目視に頼らず合否を出す。外れたら最後に終了コード1で落とす
+const limitFailures = [
+  [peak === ai.MAX_CONCURRENT_CALLS, `同時処理の最大 ${peak} (期待 ${ai.MAX_CONCURRENT_CALLS})`],
+  [reached === ai.MAX_CONCURRENT_CALLS, `ASK到達 ${reached}件 (期待 ${ai.MAX_CONCURRENT_CALLS})`],
+  [limitRejected === burst - ai.MAX_CONCURRENT_CALLS, `断られた ${limitRejected}件 (期待 ${burst - ai.MAX_CONCURRENT_CALLS})`],
+  [after === 'ok', `完了後の再呼出 ${after} (期待 ok)`],
+]
+  .filter(([ok]) => !ok)
+  .map(([, msg]) => msg);
+log(limitFailures.length === 0 ? '節1: PASS' : `節1: FAIL ${limitFailures.join(' / ')}`);
 
 console.log('--- 2. 再試行 ---');
 for (const m of ['5xx-once', '429-once', '400']) {
@@ -108,4 +120,4 @@ setTimeout(() => {
 log(`ルーム破棄による中断: ${await p}`);
 log(`破棄後の同コードの signal は新規: aborted=${ai.roomAiSignal('ROOM1').aborted}`);
 server.close();
-process.exit(0);
+process.exit(limitFailures.length === 0 ? 0 : 1);

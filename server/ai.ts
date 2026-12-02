@@ -20,8 +20,11 @@ const MAX_OUTPUT_CHARS = 2_000;
 // 改行の来ない1行をため続けないための上限
 const MAX_LINE_CHARS = 64_000;
 const MAX_ERROR_DETAIL_CHARS = 200;
-/** ASK API へ同時に出せる呼出の数 (全ルーム共有。再試行も含む)。超えたら待たせず AiLimitError で断る */
-export const MAX_CONCURRENT_CALLS = 4;
+/**
+ * ASK API へ同時に出せる呼出の数 (全ルーム共有。再試行も含む)。超えたら待たせず AiLimitError で断る。
+ * 3部屋が同時にAI GM・AI参加者を使っても断られにくい数にする (#170)。1分あたりの回数は acquireAiSlot が別に抑える
+ */
+export const MAX_CONCURRENT_CALLS = 10;
 /** 5xx のとき、再試行までに待つ時間 */
 export const RETRY_DELAY_5XX_MS = 1_000;
 /** 429 のとき、再試行までに待つ時間。連続で送ると 429 が続くので 5xx より長く空ける (Retry-After があればそれ。上限 RETRY_DELAY_MAX_MS) */
