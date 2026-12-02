@@ -5,6 +5,14 @@
 import { io } from 'socket.io-client';
 
 const base = process.argv[2] ?? 'http://localhost:47214';
+// localhost以外 (別のサーバ) へ向けるときは、誤爆を避けるため E2E_ALLOW_REMOTE=1 を必須にする
+if (!['localhost', '127.0.0.1', '[::1]'].includes(new URL(base).hostname) && process.env.E2E_ALLOW_REMOTE !== '1') {
+  console.error(`localhost以外 (${base}) へは E2E_ALLOW_REMOTE=1 を付けたときだけ流す`);
+  process.exit(2);
+}
+console.log(`宛先: ${base}`);
+// 後始末のために、途中で作った接続も全部ここへ入れる
+const spare = [];
 const T0 = Date.now();
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const log = (m) => console.log(`[${((Date.now() - T0) / 1000).toFixed(1).padStart(5)}s] ${m}`);
@@ -146,6 +154,8 @@ try {
       .map((x) => x.reason.message)
       .join(';'),
   );
+  const failed = created.find((x) => x.status === 'rejected');
+  if (failed) throw new Error(`createが通らなかった: ${failed.reason.message}`);
   rooms.forEach((r, i) => {
     const res = created[i].value;
     r.code = res.code;
@@ -181,6 +191,7 @@ try {
   const back = client(old.label);
   back.name = old.name;
   back.code = r2.code;
+  spare.push(back);
   await connected(back);
   await emit(back, 'join', { code: r2.code, name: old.name, token: old.token });
   await waitFor(back, (v) => v.you === oldId, 'same seat');
@@ -204,16 +215,18 @@ try {
 
   // 接続上限
   const extra = Array.from({ length: 32 }, (_, i) => client(`X${i}`));
+  spare.push(...extra);
   const settled = await Promise.allSettled(extra.map(connected));
   const okExtra = settled.filter((x) => x.status === 'fulfilled').length;
   check(`19〜50本目の接続は通る (${okExtra}/32)`, okExtra === 32);
   const x51 = client('X51');
+  spare.push(x51);
+  // 拒否の理由まではwebsocketでは取れないので、サーバ停止などでも「断られた」になる。直前の32/32が通っていることで補う
   const r51 = await connected(x51).then(
     () => 'connected',
     (e) => `rejected: ${e.message}`,
   );
   check('51本目の接続は断られる', r51.startsWith('rejected'), r51);
-  for (const x of [...extra, x51]) x.s.close();
 
   log(`ルーム: ${rooms.map((r) => r.code).join(',')}`);
   log(`結果: ${results.filter(Boolean).length}/${results.length} PASS`);
@@ -224,5 +237,7 @@ try {
   process.exitCode = 1;
 } finally {
   await sleep(300);
-  for (const c of all) c.s.close();
+  for (const c of [...all, ...spare]) c.s.close();
+  // 失敗時に他の部屋の待ちが残って別のエラーを出さないよう、ここで終える
+  process.exit(process.exitCode ?? 0);
 }
