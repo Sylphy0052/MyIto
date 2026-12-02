@@ -6,7 +6,7 @@ import { DEAL_INTERVAL_S } from './dealTiming';
 import { ChunkErrorBoundary, GameLoading, lazyGame } from './lazyGame';
 import { copyText } from './copyText';
 import { HowToButton } from './HowTo';
-import { isPerfectOrder } from './bgm';
+import { isPerfectOrder } from '../../shared/itoOrder';
 
 const Board = lazyGame(() => import('./Board').then((m) => ({ default: m.Board })));
 const Doors = lazyGame(() => import('./Doors').then((m) => ({ default: m.Doors })));
