@@ -29,9 +29,14 @@ const ROOM_IDLE_MS = 60 * 60_000;
 // 一度もロビーを出ずに無人になったルームは早く片付ける (作成の連打で枠を埋められないようにする)
 const UNPLAYED_ROOM_IDLE_MS = 3 * 60_000;
 const SWEEP_INTERVAL_MS = 60_000;
-// 接続元アドレスごとのルーム作成の間隔。1人が数回作り直す使い方は止めず、連打だけを断る。
+// 接続元アドレスごとのルーム作成の上限。直近 CREATE_WINDOW_MS に CREATE_MAX_PER_WINDOW 回まで。
+// 同じ回線 (会社・会議室) から数部屋を一度に作る使い方は止めず、連打だけを断る。
 // 接続ごとに数えると、つなぎ直すだけで逃れられる
-const CREATE_INTERVAL_MS = 30_000;
+const CREATE_WINDOW_MS = 30_000;
+const CREATE_MAX_PER_WINDOW = 5;
+// 接続元アドレスごとの、まだ一度もロビーを出ていないルームの数の上限。
+// 作っては離れるのを繰り返して、少ないアドレスで MAX_ROOMS を埋められないようにする
+const MAX_UNPLAYED_ROOMS_PER_KEY = 5;
 const MAX_ROOMS = 200;
 // 接続元アドレスごとの同時接続数。同じ回線 (家庭・会議室) で数ルーム遊ぶ使い方は止めない
 const MAX_CONNECTIONS_PER_KEY = 20;
@@ -59,6 +64,8 @@ let shuttingDown = false;
 const rooms = new Map<string, Room>();
 /** 一度でもロビーを出たルームのコード。ルームを消すときに一緒に消す */
 const playedRooms = new Set<string>();
+/** ルームを作った接続元の単位 (createKey)。ルームを消すときに一緒に消す */
+const roomCreators = new Map<string, string>();
 
 const app = express();
 // 画面ファイルの場所。ビルド済みJS (dist/server/index.js) からは隣の dist/client、
@@ -133,8 +140,8 @@ interface SocketData {
 }
 type GameSocket = Socket<ClientToServerEvents, ServerToClientEvents, Record<string, never>, SocketData>;
 
-// ルーム作成の間隔を数える単位ごとの、最後に作った時刻
-const lastCreateAt = new Map<string, number>();
+// ルーム作成を数える単位ごとの、直近 CREATE_WINDOW_MS 以内に作った時刻 (古い順)
+const recentCreates = new Map<string, number[]>();
 // 接続元ごとの同時接続数
 const connectionCounts = new Map<string, number>();
 // 接続元ごとの、存在しないコードへの join 失敗のトークンバケット
@@ -205,6 +212,13 @@ function addressToKey(rawAddress: string): string | null {
   if (!address) return null;
   return address.includes(':') ? `v6:${ipv6Prefix(address)}` : `addr:${address}`;
 }
+/** その単位が作ったルームのうち、残っていて一度もロビーを出ていないものの数 */
+function countUnplayedRoomsBy(key: string): number {
+  let n = 0;
+  for (const [code, creator] of roomCreators) if (creator === key && !playedRooms.has(code)) n++;
+  return n;
+}
+
 function createKey(socket: GameSocket): string {
   return addressToKey(socket.handshake.address ?? '') ?? `socket:${socket.id}`;
 }
@@ -461,9 +475,18 @@ io.on('connection', (socket: GameSocket) => {
     const name = cleanText(p?.name, LIMITS.name);
     if (!name) return ack({ ok: false, error: 'ニックネームを入力してください' });
     const now = Date.now();
-    const lastAt = lastCreateAt.get(limitKey);
-    if (lastAt !== undefined && now - lastAt < CREATE_INTERVAL_MS) {
-      return ack({ ok: false, error: 'ルームの作成は30秒に1回までです。少し待ってください' });
+    const recent = (recentCreates.get(limitKey) ?? []).filter((at) => now - at < CREATE_WINDOW_MS);
+    if (recent.length >= CREATE_MAX_PER_WINDOW) {
+      return ack({
+        ok: false,
+        error: `ルームの作成は${CREATE_WINDOW_MS / 1000}秒に${CREATE_MAX_PER_WINDOW}回までです。少し待ってください`,
+      });
+    }
+    if (countUnplayedRoomsBy(limitKey) >= MAX_UNPLAYED_ROOMS_PER_KEY) {
+      return ack({
+        ok: false,
+        error: '始まっていないルームが多すぎます。作ったルームで遊び始めるか、使わないルームから全員が抜けて数分待ってください',
+      });
     }
     if (rooms.size >= MAX_ROOMS) return ack({ ok: false, error: 'ルーム数が上限です。既存のルームに入ってください' });
     let code: string;
@@ -472,7 +495,8 @@ io.on('connection', (socket: GameSocket) => {
     } catch (e) {
       return ack({ ok: false, error: errorMessage(e) });
     }
-    lastCreateAt.set(limitKey, now);
+    recentCreates.set(limitKey, [...recent, now]);
+    roomCreators.set(code, limitKey);
     const room = new Room(code);
     room.onDoorsTimeUp = () => broadcast(room);
     rooms.set(room.code, room);
@@ -693,10 +717,15 @@ setInterval(() => {
       room.dispose();
       rooms.delete(code);
       playedRooms.delete(code);
+      roomCreators.delete(code);
       releaseRoomAiSlots(code);
     }
   }
-  for (const [key, at] of lastCreateAt) if (now - at >= CREATE_INTERVAL_MS) lastCreateAt.delete(key);
+  for (const [key, ats] of recentCreates) {
+    const kept = ats.filter((at) => now - at < CREATE_WINDOW_MS);
+    if (kept.length === 0) recentCreates.delete(key);
+    else recentCreates.set(key, kept);
+  }
   for (const [key, b] of joinBuckets) {
     refillJoinBucket(b, now);
     if (b.tokens >= JOIN_FAIL_BUCKET_MAX) joinBuckets.delete(key);
