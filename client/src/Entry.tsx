@@ -48,9 +48,16 @@ export function Entry({ onEnter }: Props) {
   const submit = async (joinCode: string | null) => {
     if (busy) return;
     setBusy(true);
-    localStorage.setItem('ito:name', name.trim());
-    await onEnter(name.trim(), joinCode, joinCode && joinCode === invite.code && invite.key ? invite.key : undefined);
-    setBusy(false);
+    try {
+      localStorage.setItem('ito:name', name.trim());
+    } catch {
+      // 名前を覚えられないだけなので続ける
+    }
+    try {
+      await onEnter(name.trim(), joinCode, joinCode && joinCode === invite.code && invite.key ? invite.key : undefined);
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (

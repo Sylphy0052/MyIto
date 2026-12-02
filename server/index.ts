@@ -102,7 +102,12 @@ if (existsSync(clientDir)) {
       },
     }),
   );
-  app.get('/{*path}', (_req, res) => {
+  app.get('/{*path}', (req, res) => {
+    // 拡張子付きで見つからない資源 (音声・JS など) は HTML を返さず 404 にする
+    if (/\.[A-Za-z0-9]+$/.test(req.path)) {
+      res.sendStatus(404);
+      return;
+    }
     res.set('Cache-Control', 'no-cache');
     // rootを渡すと、配置先パスの`.xxx`ディレクトリ (dotfiles判定) に影響されない
     res.sendFile('index.html', { root: clientDir });

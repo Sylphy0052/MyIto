@@ -57,6 +57,8 @@ export function App() {
   const [bgmVolume, setBgmVolume] = useBgmVolume();
   useBgm(bgmCategoryFor(view), bgmVolume);
 
+  useEffect(() => () => window.clearTimeout(errorTimer.current), []);
+
   const showError = useCallback((msg: string) => {
     setError(msg);
     setErrorSeq((n) => n + 1);
