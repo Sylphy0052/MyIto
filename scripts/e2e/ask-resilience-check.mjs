@@ -49,9 +49,11 @@ const reset = (m) => {
   mode = m;
 };
 
-console.log(`--- 1. 同時実行の上限 (上限 ${ai.MAX_CONCURRENT_CALLS}, 6件を同時に送る) ---`);
+// 上限を超えて断られることを見るため、上限より2件多く送る
+const burst = ai.MAX_CONCURRENT_CALLS + 2;
+console.log(`--- 1. 同時実行の上限 (上限 ${ai.MAX_CONCURRENT_CALLS}, ${burst}件を同時に送る) ---`);
 reset('slow');
-const rs = await Promise.allSettled(Array.from({ length: 6 }, () => ask()));
+const rs = await Promise.allSettled(Array.from({ length: burst }, () => ask()));
 rs.forEach((r, i) => log(`#${i} ${r.status}${r.status === 'rejected' ? ` ${r.reason.constructor.name}: ${r.reason.message}` : ''}`));
 log(
   `ASK到達 ${hits.length}件, 同時処理の最大 ${peak}, 断られた ${rs.filter((r) => r.status === 'rejected' && r.reason instanceof ai.AiLimitError).length}件`,
