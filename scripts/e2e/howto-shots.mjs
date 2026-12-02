@@ -6,7 +6,7 @@ import { execFileSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { launchChrome } from './lib.mjs';
+import { launchChrome, placeAll } from './lib.mjs';
 
 const base = process.argv[2] ?? 'http://localhost:47213';
 const out = process.argv[3] ?? new URL('../../client/public/howto', import.meta.url).pathname;
@@ -75,10 +75,10 @@ try {
     for (const p of players) await p.getByPlaceholder('例えを書く').first().waitFor({ timeout: 10000 });
     await players[1].getByPlaceholder('例えを書く').first().fill('朝ごはんの量');
     await shot(a, 'ito-1-clue');
-    for (const p of players) {
-      await p.getByPlaceholder('例えを書く').first().fill('例え');
-      await p.getByRole('button', { name: '列の右端に置く' }).first().click();
-    }
+    for (const p of players) await p.getByPlaceholder('例えを書く').first().fill('例え');
+    await host.waitForTimeout(800); // 例えは入力が止まって400ms後に送られる
+    // 数字の大きい順に置き、結果画面にずれたカードの一覧が必ず写るようにする
+    await placeAll(players, 'desc');
     await shot(host, 'ito-2-place');
     await host.getByRole('button', { name: /^オープン/ }).click();
     // めくり途中を撮らないよう、全員ぶんのOK/NGが付くまで待つ
