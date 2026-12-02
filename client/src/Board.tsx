@@ -88,6 +88,7 @@ export function Board({ view, isHost, nameOf, act, onHint, isDealing }: Props) {
   const isPlaying = view.phase === 'playing';
   const aiIds = new Set(view.aiPlayers.map((a) => a.id));
   const aiHandCards = view.cards.filter((c) => aiIds.has(c.ownerId) && c.state === 'hand');
+  const failedAis = view.aiPlayers.filter((a) => a.hintState === 'failed');
   const isGenerating = view.aiPlayers.some((a) => a.hintState === 'waiting' || a.hintState === 'running');
   const revealedCount = view.phase === 'result' ? row.length : view.revealed;
   const placedCount = view.cards.filter((c) => c.state === 'placed').length;
@@ -320,6 +321,17 @@ export function Board({ view, isHost, nameOf, act, onHint, isDealing }: Props) {
           <h3>
             AIの手札 <span className="muted">(数字は伏せ。ドラッグで列に置ける)</span>
           </h3>
+          {/* 作り直しは手札の外に出す。例えの無いカードを先に列へ置いても、ホストが作り直せるように */}
+          {isPlaying &&
+            isHost &&
+            failedAis.map((a) => (
+              <p key={a.id} className="muted">
+                {nameOf(a.id)}は例えを作れませんでした{' '}
+                <button className="small" onClick={() => act('ai:regen', { id: a.id })}>
+                  例えを作り直す
+                </button>
+              </p>
+            ))}
           <div ref={aiHandRef} className={`hand ${isUnplaceTarget ? 'drop-active' : ''}`}>
             {aiHandCards.map((c) => {
               const ai = view.aiPlayers.find((a) => a.id === c.ownerId);
@@ -337,11 +349,6 @@ export function Board({ view, isHost, nameOf, act, onHint, isDealing }: Props) {
                   {isPlaying && (
                     <button className="small" onClick={() => act('place', { cardId: c.id, toIndex: row.length })}>
                       列の右端に置く
-                    </button>
-                  )}
-                  {isHost && ai?.hintState === 'failed' && (
-                    <button className="small" onClick={() => act('ai:regen', { id: ai.id })}>
-                      例えを作り直す
                     </button>
                   )}
                 </m.div>
