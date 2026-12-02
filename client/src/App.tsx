@@ -100,6 +100,9 @@ export function App() {
     const onShutdown = (_notice: ShutdownNotice) => setShutdownNotified(true);
     // 告知を受けたら自分から切る。サーバが切るまでの1秒の間に操作したり、まだつながっているソケットで再接続ボタンを押したりできないようにする
     const onIdleClose = (notice: IdleCloseNotice) => {
+      // 進行中の join の結果と再試行は捨てる (切った後に告知を消して「接続中」に戻さないように)
+      generation += 1;
+      window.clearTimeout(retryTimer);
       setIdleClosed(notice);
       socket.disconnect();
     };

@@ -22,11 +22,14 @@ const check = (cond, label) => {
 };
 const client = (name) => {
   const s = io(url, { transports: ['websocket'], forceNew: true });
-  const c = { s, name, notices: 0, reasons: [], reconnects: 0, state: null };
+  const c = { s, name, notices: 0, reasons: [], reconnects: 0, state: null, states: 0 };
   s.on('idle-close', () => c.notices++);
   s.on('disconnect', (reason) => c.reasons.push({ reason, at: Date.now() }));
   s.io.on('reconnect_attempt', () => c.reconnects++);
-  s.on('state', (st) => (c.state = st));
+  s.on('state', (st) => {
+    c.state = st;
+    c.states++;
+  });
   c.ready = new Promise((r) => s.once('connect', r));
   c.emit = (ev, p = {}) => s.timeout(5000).emitWithAck(ev, p);
   return c;
@@ -91,7 +94,14 @@ check(
   c1.reasons.length === 2 && c1.notices === 2,
   `C: tokenだけの入り直しは延命せず、再び切られた (切断の${((c1.reasons[1]?.at - closedAt) / 1000).toFixed(1)}秒後)`,
 );
-check(a1.s.connected && a1.notices === 1, 'A: manualで入り直した部屋は、同じ掃除で切られていない');
+// 部屋が残っていることは、切られていないソケットへ同じ席の state が届き続けていることで見る
+const before = a1.states;
+await a1.emit('settings', { cardsPerPlayer: 2 });
+await sleep(300);
+check(
+  a1.s.connected && a1.notices === 1 && a1.states > before && a1.state?.you === seat,
+  'A: manualで入り直した部屋は、同じ掃除で切られず、同じ席で操作が届く',
+);
 
 clearInterval(keepAlive);
 for (const c of [a1, a2, a3b, b1, b2, c1]) c.s.disconnect();
