@@ -12,6 +12,7 @@ const markInteracted = () => {
   hasInteracted = true;
 };
 window.addEventListener('pointerdown', markInteracted, { once: true, capture: true });
+window.addEventListener('touchend', markInteracted, { once: true, capture: true });
 window.addEventListener('keydown', markInteracted, { once: true, capture: true });
 
 function loadSoundOn(): boolean {
@@ -41,6 +42,8 @@ export function playChime(): void {
   if (!hasInteracted || !loadSoundOn()) return;
   try {
     audio ??= new AudioContext();
+    // iOS Safari などは操作後でも suspended で作られることがある
+    if (audio.state === 'suspended') void audio.resume().catch(() => {});
     const start = audio.currentTime;
     CHIME_NOTES_HZ.forEach((hz, i) => {
       const osc = audio!.createOscillator();

@@ -142,6 +142,7 @@ class ItoEngine implements GameEngine {
   /** 左から1枚ずつめくる */
   open(intervalMs: number, onStep: () => void): void {
     const room = this.room;
+    this.stopTimers();
     room.phase = 'revealing';
     room.revealed = 0;
     this.revealTimer = setInterval(() => {

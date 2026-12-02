@@ -291,12 +291,13 @@ function driveAiGm(room: Room): void {
   }
   const p = round.nextForAi();
   if (!p) return;
+  const history = aiHistory(round);
   round.beginAi(p);
   const { id, kind, text } = p;
   const secret = { answer: round.answer, memo: round.memo };
   const job =
     kind === 'question'
-      ? answerQuestion(room.code, room.doorsSettings.aiModel, secret, aiHistory(round), text).then((reply) => {
+      ? answerQuestion(room.code, room.doorsSettings.aiModel, secret, history, text).then((reply) => {
           if (isCurrentRound(room, round) && round.isAwaitingAi(id)) round.applyAiQuestion(id, reply);
         })
       : judge(room.code, room.doorsSettings.aiModel, secret, text).then(({ verdict, reason }) => {
