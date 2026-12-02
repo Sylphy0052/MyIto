@@ -714,7 +714,9 @@ export class Room {
     if (abort !== undefined && typeof abort !== 'boolean') throw new GameError('中止の指定が正しくありません');
     if (this.phase === 'revealing') {
       // 中止の確認中に時間切れでめくりが始まったときは、中止が断られたことを伝える
-      throw new GameError(abort === true ? 'ラウンドはもう終わっています。めくり終わるまで待ってください' : 'めくり終わるまで待ってください');
+      throw new GameError(
+        abort === true ? 'ラウンドはもう終わっています。めくり終わるまで待ってください' : 'めくり終わるまで待ってください',
+      );
     }
     const isRoundRunning = this.doors?.isRunning === true || (this.mode === 'ito' && this.phase === 'playing');
     if (abort === true && !isRoundRunning) throw new GameError('ラウンドはもう終わっています。結果を確認してください');
