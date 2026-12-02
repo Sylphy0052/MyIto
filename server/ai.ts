@@ -6,11 +6,16 @@ const GLOBAL_WINDOW_MS = 60_000;
 /**
  * 1分あたりの呼出の上限 (全ルーム共有)。
  * 10の扉のAI GMは1ラウンドで質問・解答ごとに呼ぶ (1件あたり数秒) ので、1ルームでも1分に十数回に届く。
- * お題生成と同じ枠では、2ルームが同時に遊ぶとお題生成ごと止まるため、枠を分ける
+ * お題生成と同じ枠では、2ルームが同時に遊ぶとお題生成ごと止まるため、枠を分ける。
+ * itoのAI参加者 (player) は、ルーム内で1件ずつ順に呼ぶ。1件が数秒なので1ルームで1分に20回前後が上限になり、
+ * 3ルームが同時に質問を続けても止まらないよう、10の扉と同じ60回にする
  */
-const MAX_CALLS: Record<AiBucket, number> = { topic: 30, doors: 60 };
-/** 1分あたりの呼出の上限 (ルーム単位)。全体枠の中で、1つのルームが使い切れる量を抑える */
-const MAX_ROOM_CALLS: Record<AiBucket, number> = { topic: 5, doors: 20 };
+const MAX_CALLS: Record<AiBucket, number> = { topic: 30, doors: 60, player: 60 };
+/**
+ * 1分あたりの呼出の上限 (ルーム単位)。全体枠の中で、1つのルームが使い切れる量を抑える。
+ * player は、開始時の例え (AI 4人で作り直しを含め最大8回) と、質問 (同じAIへの未回答は1件まで) を合わせて20回
+ */
+const MAX_ROOM_CALLS: Record<AiBucket, number> = { topic: 5, doors: 20, player: 20 };
 const MAX_OUTPUT_CHARS = 2_000;
 // 改行の来ない1行をため続けないための上限
 const MAX_LINE_CHARS = 64_000;
@@ -23,8 +28,10 @@ export const RETRY_DELAY_5XX_MS = 1_000;
 export const RETRY_DELAY_429_MS = 3_000;
 const RETRY_DELAY_MAX_MS = 5_000;
 
-export type AiBucket = 'topic' | 'doors';
-const calls: Record<AiBucket, number[]> = { topic: [], doors: [] };
+export type AiBucket = 'topic' | 'doors' | 'player';
+const AI_BUCKETS: readonly AiBucket[] = ['topic', 'doors', 'player'];
+const BUCKET_LABEL: Record<AiBucket, string> = { topic: 'AI生成', doors: '10の扉のAI', player: 'AIの参加者' };
+const calls: Record<AiBucket, number[]> = { topic: [], doors: [], player: [] };
 const roomCalls = new Map<string, number[]>();
 
 let inFlight = 0;
@@ -50,7 +57,7 @@ const ASK_API_URL = (process.env.ASK_API_URL ?? '').trim().replace(/\/+$/, '');
 const ASK_API_KEY = (process.env.ASK_API_KEY ?? '').trim();
 const ASK_PROJECT_ID = Number(process.env.ASK_PROJECT_ID || '');
 // Sonnet 系は thinking 版だけが通る (非 thinking 版は ASK 側のプロンプトキャッシュの不具合で失敗する)
-const ASK_MODEL = process.env.ASK_MODEL || 'claude-55-sonnet-thinking';
+export const ASK_MODEL = process.env.ASK_MODEL || 'claude-55-sonnet-thinking';
 // 10の扉のAI GM用。実機のASKで確かめた結果、gpt-6.1-luna / gpt-61-luna (各 -thinking 付きも) は400、
 // gpt-6-luna と gpt-6-luna-thinking は200で答えが返った (docs/knowledge/doors-model-variant.md)。
 // 質問の意味の読み取りと解答の判定に推論が効き、応答も約1.7秒で30秒のタイムアウトに収まるので thinking 版を既定にする
@@ -72,7 +79,7 @@ export function sanitizeGenre(raw: unknown): string {
 export function acquireAiSlot(bucket: AiBucket, roomCode: string, now = Date.now()): string | null {
   const recent = calls[bucket].filter((t) => now - t < GLOBAL_WINDOW_MS);
   calls[bucket] = recent;
-  const label = bucket === 'doors' ? '10の扉のAI' : 'AI生成';
+  const label = BUCKET_LABEL[bucket];
   const max = MAX_CALLS[bucket];
   if (recent.length >= max) return `${label}の全体の上限 (1分に${max}回) に達しました`;
 
@@ -92,7 +99,7 @@ export function acquireAiSlot(bucket: AiBucket, roomCode: string, now = Date.now
 export function releaseRoomAiSlots(roomCode: string): void {
   roomAborts.get(roomCode)?.abort();
   roomAborts.delete(roomCode);
-  for (const bucket of ['topic', 'doors'] as const) roomCalls.delete(`${bucket}:${roomCode}`);
+  for (const bucket of AI_BUCKETS) roomCalls.delete(`${bucket}:${roomCode}`);
 }
 
 // トークンやキーらしき文字列。Anthropic 形式 (sk-ant-) と、ASK のキーなど形式を問わず拾えるよう長い英数字の連なり
