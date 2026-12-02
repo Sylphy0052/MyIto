@@ -30,8 +30,10 @@ function clipLong(_key: string, value: unknown): unknown {
 function sizeOf(file: string): number {
   try {
     return statSync(file).size;
-  } catch {
-    return 0;
+  } catch (e) {
+    // まだ無いファイルだけ 0 とし、読めない理由が他にあれば上限判定をすり抜けないよう投げる
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return 0;
+    throw e;
   }
 }
 
@@ -74,16 +76,18 @@ export function gameLog(ev: string, room: string | undefined, fields: LogFields 
     const line = `${JSON.stringify(Object.assign({ ...head }, fields, head), clipLong)}\n`;
     const file = join(dir, `game-${jstDate(now)}.jsonl`);
     if (file !== currentFile) {
-      currentFile = file;
+      // sizeOf が投げたら currentFile を変えず、次の呼出で測り直す
       currentBytes = sizeOf(file);
+      currentFile = file;
     }
-    if (currentBytes + line.length > MAX_FILE_BYTES) {
+    const bytes = Buffer.byteLength(line);
+    if (currentBytes + bytes > MAX_FILE_BYTES) {
       warn(new Error(`1日分の上限 (${MAX_FILE_BYTES}バイト) に達したので、この日は書きません`));
       return;
     }
     // プレイヤー名と文章が入るので、所有者だけが読めるようにする
     appendFileSync(file, line, { mode: 0o600 });
-    currentBytes += line.length;
+    currentBytes += bytes;
   } catch (e) {
     preparedDir = null;
     warn(e);

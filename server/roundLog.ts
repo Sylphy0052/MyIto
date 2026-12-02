@@ -163,11 +163,15 @@ function logRoomChangeUnsafe(room: Room): void {
     t.isDoorsBegun = false;
   }
 
-  logIto(room, t, prev, cur);
-  logDoors(room, t, prev, cur);
+  // 途中で投げても phase は進め、同じ節目を broadcast のたびに書き直さない
+  try {
+    logIto(room, t, prev, cur);
+    logDoors(room, t, prev, cur);
 
-  if (room.mode === 'ito' && ITO_PHASES.includes(cur)) t.ito = itoSnapshot(room, t);
-  t.phase = cur;
+    if (room.mode === 'ito' && ITO_PHASES.includes(cur)) t.ito = itoSnapshot(room, t);
+  } finally {
+    t.phase = cur;
+  }
 }
 
 function logIto(room: Room, t: Track, prev: Phase, cur: Phase): void {
