@@ -12,6 +12,7 @@
     "build:server": "esbuild server/index.ts --bundle --platform=node --target=node22 --format=esm --packages=external --sourcemap --outfile=dist/server/index.js",
     "start": "node --enable-source-maps dist/server/index.js",
     "typecheck": "tsc --noEmit",
+    "test": "node --import tsx --test server/tests/*.test.ts",
     "lint": "biome lint .",
     "format": "biome format --write .",
     "check": "biome ci ."

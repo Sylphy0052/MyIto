@@ -172,6 +172,21 @@ for (const [file, text, badge, face] of [
 }
 await page.setViewportSize({ width: 390, height: 844 });
 
+// 3c. 判定の応答が読めないときは、不正解にせず失敗として再試行できる (1回目だけ読めない応答を返す)
+await propose('guess', `壊れ ${TAG}`);
+rec(
+  '解答の判定が読めないと、再試行ボタンが出る',
+  await retryBtn()
+    .waitFor({ timeout: 15000 })
+    .then(
+      () => true,
+      () => false,
+    ),
+);
+rec('判定が読めなくても不正解にならない', !(await body()).includes('不正解'));
+await retryBtn().click();
+rec('再試行すると判定が付く', await waitText('不正解'));
+
 // 4. 解答: 不正解 / おしい / 正解
 await propose('guess', 'フラミンゴ');
 rec('解答が不正解になる', await waitText('不正解'));

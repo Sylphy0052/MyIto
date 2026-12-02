@@ -24,7 +24,6 @@ import { AI_REPLY_FAILED, generateHints, generateReply, type ItoAiJob } from './
 import { normalizeText } from '../shared/normalize';
 
 const PORT = Number(process.env.PORT ?? 47213);
-const REVEAL_INTERVAL_MS = 1_200;
 const HOST_GRACE_MS = 30_000;
 const ROOM_IDLE_MS = 60 * 60_000;
 // 一度もロビーを出ずに無人になったルームは早く片付ける (作成の連打で枠を埋められないようにする)
@@ -48,8 +47,9 @@ const CREATE_MAX_PER_WINDOW = 5;
 // 作っては離れるのを繰り返して、少ないアドレスで MAX_ROOMS を埋められないようにする
 const MAX_UNPLAYED_ROOMS_PER_KEY = 5;
 const MAX_ROOMS = 200;
-// 接続元アドレスごとの同時接続数。同じ回線 (家庭・会議室) で数ルーム遊ぶ使い方は止めない
-const MAX_CONNECTIONS_PER_KEY = 20;
+// 接続元アドレスごとの同時接続数。同じ回線 (家庭・会議室・社内) で数ルーム遊ぶ使い方は止めない。
+// 50 = 17人が各2〜3タブでも収まる。1部屋14席で3部屋満員でも42本
+const MAX_CONNECTIONS_PER_KEY = 50;
 // 存在しないコードへの join の失敗は、接続元アドレスごとのトークンバケットで制限する (コードの総当たり対策)。
 // 容量 JOIN_FAIL_BUCKET_MAX、JOIN_FAIL_REFILL_MS ごとに1回復するので、総当たりは毎分10件まで。
 // 枠を減らすのは異なるコードへの失敗だけで、同じコードは JOIN_FAIL_SAME_CODE_MS の間は1回と数える
@@ -114,7 +114,12 @@ if (existsSync(clientDir)) {
       },
     }),
   );
-  app.get('/{*path}', (_req, res) => {
+  app.get('/{*path}', (req, res) => {
+    // 拡張子付きで見つからない資源 (音声・JS など) は HTML を返さず 404 にする
+    if (/\.[A-Za-z0-9]+$/.test(req.path)) {
+      res.sendStatus(404);
+      return;
+    }
     res.set('Cache-Control', 'no-cache');
     // rootを渡すと、配置先パスの`.xxx`ディレクトリ (dotfiles判定) に影響されない
     res.sendFile('index.html', { root: clientDir });
@@ -316,12 +321,13 @@ function driveAiGm(room: Room): void {
   }
   const p = round.nextForAi();
   if (!p) return;
+  const history = aiHistory(round);
   round.beginAi(p);
   const { id, kind, text } = p;
   const secret = { answer: round.answer, memo: round.memo };
   const job =
     kind === 'question'
-      ? answerQuestion(room.code, room.doorsSettings.aiModel, secret, aiHistory(round), text).then((reply) => {
+      ? answerQuestion(room.code, room.doorsSettings.aiModel, secret, history, text).then((reply) => {
           if (isCurrentRound(room, round) && round.isAwaitingAi(id)) round.applyAiQuestion(id, reply);
         })
       : judge(room.code, room.doorsSettings.aiModel, secret, text).then(({ verdict, reason }) => {
@@ -585,7 +591,7 @@ io.on('connection', (socket: GameSocket) => {
     recentCreates.set(limitKey, [...recent, now]);
     roomCreators.set(code, limitKey);
     const room = new Room(code);
-    room.onDoorsTimeUp = () => broadcast(room);
+    room.onTimeUp = () => broadcast(room);
     rooms.set(room.code, room);
     enter(socket, room, name, undefined, ack);
   });
@@ -634,7 +640,7 @@ io.on('connection', (socket: GameSocket) => {
 
   socket.on(
     'settings',
-    withRoom(socket, (room, pid, p) => room.setSettings(pid, p.cardsPerPlayer)),
+    withRoom(socket, (room, pid, p) => room.setSettings(pid, p)),
   );
   socket.on(
     'topic:random',
@@ -722,7 +728,7 @@ io.on('connection', (socket: GameSocket) => {
   );
   socket.on(
     'open',
-    withRoom(socket, (room, pid) => room.open(pid, REVEAL_INTERVAL_MS, () => broadcast(room))),
+    withRoom(socket, (room, pid) => room.open(pid, () => broadcast(room))),
   );
   socket.on(
     'lobby',

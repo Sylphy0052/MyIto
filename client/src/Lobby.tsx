@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { AnimatePresence, m, type Variants } from 'motion/react';
-import { LIMITS, type RoomView } from '../../shared/types';
+import { LIMITS, TIME_LIMITS, type RoomView } from '../../shared/types';
 import type { Act } from './RoomScreen';
 import { SuggestForm, TopicSuggestions } from './TopicSuggestions';
 import { AiLobbyPanel } from './AiQa';
@@ -106,6 +106,7 @@ export function Lobby({ view, isHost, act }: Props) {
   const seated = view.players.filter((p) => p.connected).length;
   const isDoors = view.mode === 'doors';
   const topicLabel = isDoors ? 'テーマ' : 'お題';
+  const itoTimeLabel = view.itoTimeLimitMin === 0 ? 'なし' : `${view.itoTimeLimitMin} 分`;
   // 開始ボタンの条件はゲーム種別で変わる。10の扉では指名したGMが接続していること
   const doorsBlocker = isDoors ? doorsStartBlocker(view) : '';
   const minSeated = minPlayers(view);
@@ -129,7 +130,7 @@ export function Lobby({ view, isHost, act }: Props) {
           })}
         </m.div>
         <m.p variants={rowVariants}>
-          ゲーム: <strong>{MODE_LABEL[view.mode]}</strong> / {isDoors ? '' : `1人 ${view.cardsPerPlayer} 枚 / `}
+          ゲーム: <strong>{MODE_LABEL[view.mode]}</strong> / {isDoors ? '' : `1人 ${view.cardsPerPlayer} 枚 / 制限時間 ${itoTimeLabel} / `}
           {topicLabel}: {SOURCE_LABEL[view.topicSource]}
         </m.p>
         <AiLobbyPanel view={view} isHost={false} act={act} />
@@ -177,6 +178,18 @@ export function Lobby({ view, isHost, act }: Props) {
             {Array.from({ length: LIMITS.maxCardsPerPlayer }, (_, i) => i + 1).map((n) => (
               <option key={n} value={n}>
                 {n}
+              </option>
+            ))}
+          </select>
+        </m.div>
+      )}
+      {!isDoors && (
+        <m.div className="field-row" variants={rowVariants}>
+          <span className="label">制限時間</span>
+          <select value={view.itoTimeLimitMin} onChange={(e) => act('settings', { timeLimitMin: Number(e.target.value) })}>
+            {TIME_LIMITS.map((n) => (
+              <option key={n} value={n}>
+                {n === 0 ? 'なし' : `${n} 分`}
               </option>
             ))}
           </select>

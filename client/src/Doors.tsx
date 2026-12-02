@@ -8,7 +8,7 @@ import { LatestReply, PlayPhase } from './DoorsPlay';
 import { SecretAnswer } from './DoorsGm';
 import { DoorsResult } from './DoorsResult';
 import { GmPortrait } from './GmPortrait';
-import { TimeLeft, TimeUpNotice, TurnLeft, TurnTimeoutNotice } from './DoorsTime';
+import { TimeLeft, TimeUpNotice, TurnLeft, TurnTimeoutNotice } from './GameTime';
 import { playChime } from './sound';
 
 interface Props {
@@ -100,9 +100,12 @@ function ExtendRequestNotice({ doors, canSee }: { doors: DoorsView; canSee: bool
     if (!canSee) return;
     setShownSeq(doors.extendRequestSeq);
     playChime();
+  }, [doors.extendRequestSeq, canSee]);
+  useEffect(() => {
+    if (shownSeq === 0) return;
     const timer = window.setTimeout(() => setShownSeq(0), EXTEND_NOTICE_MS);
     return () => window.clearTimeout(timer);
-  }, [doors.extendRequestSeq, canSee]);
+  }, [shownSeq]);
   return (
     <AnimatePresence>
       {shownSeq > 0 && (
@@ -131,9 +134,12 @@ function CorrectNotice({ doors, canSee }: { doors: DoorsView; canSee: boolean })
     if (!canSee) return;
     setShown({ seq: doors.correctSeq, no: doors.correctSeqBy });
     playChime();
+  }, [doors.correctSeq, doors.correctSeqBy, canSee]);
+  useEffect(() => {
+    if (shown.seq === 0) return;
     const timer = window.setTimeout(() => setShown({ seq: 0, no: 0 }), EXTEND_NOTICE_MS);
     return () => window.clearTimeout(timer);
-  }, [doors.correctSeq, doors.correctSeqBy, canSee]);
+  }, [shown.seq]);
   return (
     <AnimatePresence>
       {shown.seq > 0 && (
