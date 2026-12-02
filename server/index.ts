@@ -821,7 +821,9 @@ io.on('connection', (socket: GameSocket) => {
     });
   socket.on(
     'doors:propose',
-    burst('doors:propose', (room, pid, p) => room.doorsAction((d, seats) => d.propose(pid, seats, p.kind, cleanText(p.text, LIMITS.doorsProposal)))),
+    burst('doors:propose', (room, pid, p) =>
+      room.doorsAction((d, seats) => d.propose(pid, seats, p.kind, cleanText(p.text, LIMITS.doorsProposal))),
+    ),
   );
   socket.on(
     'doors:approve',
