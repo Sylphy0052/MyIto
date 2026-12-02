@@ -1595,3 +1595,67 @@ button.ai-busy {
   padding: 0;
   min-width: 0;
 }
+
+/* 遊び方 (モーダル) */
+.entry-howto {
+  position: absolute;
+  top: var(--sp-3);
+  right: var(--sp-3);
+}
+dialog.howto {
+  width: min(720px, 100%);
+  max-width: 100%;
+  max-height: 100%;
+  height: 100%;
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+}
+dialog.howto::backdrop {
+  background: rgba(5, 8, 20, 0.7);
+}
+.howto-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  min-height: 100%;
+  padding: var(--sp-4);
+}
+.howto-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.howto-head h2 {
+  margin: 0;
+}
+.howto-note {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+}
+.howto-tabs {
+  display: flex;
+  gap: var(--sp-2);
+}
+.howto-tab {
+  flex: 1;
+}
+.howto-tab.active {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.howto-body img {
+  max-width: 100%;
+  height: auto;
+  border-radius: var(--radius);
+}
+@media (min-width: 800px) {
+  dialog.howto {
+    height: auto;
+    max-height: 90vh;
+  }
+}
