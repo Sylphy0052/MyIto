@@ -32,13 +32,14 @@ function readHintRequest(template) {
   return { name, cards };
 }
 
-/** 回答の依頼のテンプレートから、名前と自分の数字・例え・理由を読む */
-function readReplyRequest(template) {
+/** 回答の依頼から、名前と自分の数字 (テンプレート)・例えと理由 (データの myCards) を読む */
+function readReplyRequest(template, input) {
   const name = /- 名前: (.+)/.exec(template)?.[1] ?? '';
-  const cards = [...template.matchAll(/- 数字 (\d+): 例え「(.*?)」 理由: (.*)/g)].map((m) => ({
-    value: Number(m[1]),
-    hint: m[2],
-    reason: m[3],
+  const mine = Array.isArray(input.myCards) ? input.myCards : [];
+  const cards = [...template.matchAll(/- myCards の (\d+)番目: 数字 (\d+)/g)].map((m) => ({
+    value: Number(m[2]),
+    hint: String(mine[Number(m[1]) - 1]?.hint ?? ''),
+    reason: String(mine[Number(m[1]) - 1]?.reason ?? ''),
   }));
   return { name, cards };
 }
@@ -83,7 +84,7 @@ export function startMockAskIto(port) {
             return token(res, JSON.stringify({ cards: out }));
           }
           if (template.includes('あなたへの質問 (question)')) {
-            const { name, cards } = readReplyRequest(template);
+            const { name, cards } = readReplyRequest(template, input);
             const q = String(input.question?.text ?? '');
             if (q.includes('失敗')) {
               res.writeHead(500, { 'Content-Type': 'text/plain' });
