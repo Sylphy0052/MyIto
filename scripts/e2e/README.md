@@ -28,6 +28,7 @@ Chromeは`/usr/bin/google-chrome`を使う (`--no-sandbox`)。別の場所なら
 | `topic-clamp-check.mjs <URL> <出力dir>` | 390x844で、ゲーム中のお題が3行に省略されること、タップ・Enter・Spaceで全文と3行を切り替えられること、短いお題とロビーでは省略しないこと、ロビーへ戻ると3行に戻ることを、itoと10の扉で確かめる。全文表示は「省略のクラスが無い・3行より多い」で判定する (行数はフォントの字幅で変わるため)。環境変数`CHROME_PATH`でChromeの場所を上書きできる |
 | `idle-close-check.mjs <URL> <出力dir>` | 操作の無い部屋がサーバに切られたとき、告知が出て「再接続しています」のバナーが出ないこと、再接続ボタンで同じ部屋へ戻ることを見る。サーバは`ROOM_ACTION_IDLE_MS=60000`で起動する (切断まで最大約2分) |
 | `idle-close-sockets.mjs <URL>` | ブラウザを使わず6本のソケットで、放置した部屋だけが切られること、操作を続けた部屋は残ること、tokenだけの入り直しでは延命しないこと、再接続ボタン相当 (`manual`) で戻った部屋は直後の掃除で切られないことを見る。サーバは`ROOM_ACTION_IDLE_MS=60000`で起動する (約3分半)。始めていない部屋を3つ作るので、直前の確認で作った部屋が残っていると、同じIPの未開始ルームの上限 (5部屋) で作成を断られる。続けて流すときはサーバを起動し直す |
+| `multiroom18.mjs <URL>` | ブラウザを使わず18本のソケットで、3部屋 (6人) を同時に作って ito (1・2・3枚) と10の扉 (質問5回+解答1回で勝ち) を通す。公開前の数字と答えの非公開、tokenでの席の復帰、他部屋のstateが届かないこと、50本目までの接続と51本目の拒否 (約25秒、26項目) も見る。サーバのゲームログがあれば、3部屋分の`ito:result`と`doors:end`が残る。`socket.io-client`はrepoルートの依存を使う。本番には`docs/knowledge/deploy-ssh-via-powershell.md`の形で流す |
 | `mock-ask.mjs [ポート]` | ASK APIの簡易モック (お題を1.5秒後に返す)。`ASK_API_URL=http://localhost:47301`で向けて使う (httpはlocalhostだけ許可される)。このとき`ASK_API_KEY`と`ASK_PROJECT_ID`はダミー値 (例: `dummy`と`1`) でよい |
 
 モックは127.0.0.1で待ち受けるため、ホストで起動したサーバからしか届かない。コンテナ内のサーバからは届かない (compose.yamlにhost-gatewayの設定が無く、server/ai.tsがhttpをlocalhost/127.0.0.1/[::1]だけ許すため)。
