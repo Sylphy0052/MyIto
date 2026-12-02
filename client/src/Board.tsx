@@ -3,7 +3,7 @@ import { m } from 'motion/react';
 import { isReadyToOpen, type CardView, type RoomView } from '../../shared/types';
 import { Card } from './Card';
 import { DEAL_INTERVAL_S } from './dealTiming';
-import { ItoTimeLeft } from './DoorsTime';
+import { ItoTimeLeft } from './GameTime';
 import type { Act } from './RoomScreen';
 
 interface Props {

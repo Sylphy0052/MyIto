@@ -2,9 +2,9 @@ import { m, type Variants } from 'motion/react';
 import {
   DOORS_AI_MODELS,
   DOORS_AI_MODEL_LABEL,
-  TIME_LIMITS,
   DOORS_TURN_LIMITS,
   LIMITS,
+  TIME_LIMITS,
   type DoorsAiModel,
   type GameMode,
   type GmPick,

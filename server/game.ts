@@ -406,19 +406,14 @@ export class Room {
 
   // ---- ロビー ----
 
-  /** itoの設定。undefined・null・空文字は「送られていない」として無視する (Number(null) は 0 になるため) */
+  /** itoの設定。数値以外 (未送信・null・文字列・真偽値など) は無視して前の値を保つ (Number() で 0 や 1 に化けるため) */
   setSettings(playerId: string, p: { cardsPerPlayer?: unknown; timeLimitMin?: unknown }): void {
     this.requireHost(playerId);
     if (this.phase !== 'lobby') throw new GameError('ロビーでだけ変更できます');
-    const given = (v: unknown): boolean => v !== undefined && v !== null && v !== '';
-    if (given(p.cardsPerPlayer)) {
-      const n = Number(p.cardsPerPlayer);
-      if (Number.isInteger(n) && n >= 1 && n <= LIMITS.maxCardsPerPlayer) this.cardsPerPlayer = n;
-    }
-    if (given(p.timeLimitMin)) {
-      const n = Number(p.timeLimitMin);
-      if (TIME_LIMITS.includes(n)) this.itoTimeLimitMin = n;
-    }
+    const n = p.cardsPerPlayer;
+    if (typeof n === 'number' && Number.isInteger(n) && n >= 1 && n <= LIMITS.maxCardsPerPlayer) this.cardsPerPlayer = n;
+    const m = p.timeLimitMin;
+    if (typeof m === 'number' && TIME_LIMITS.includes(m)) this.itoTimeLimitMin = m;
   }
 
   setTopic(playerId: string, topic: string, source: TopicSource): void {

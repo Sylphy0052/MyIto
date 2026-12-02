@@ -38,7 +38,7 @@ export function useCountdown(received: number | null, isPaused: boolean): number
   return isPaused ? received : Math.max(0, (base.left ?? received) - (Math.max(now, base.at) - base.at));
 }
 
-/** itoの残り時間 (playing の間だけ)。制限時間が無いか playing でないときは何も出さない。10の扉と同じ色分け */
+/** itoの残り時間。timeLeftMs が null (制限時間なし、または playing 以外でサーバが送らない) のときは何も出さない。10の扉と同じ色分け */
 export function ItoTimeLeft({ timeLeftMs }: { timeLeftMs: number | null }) {
   const left = useCountdown(timeLeftMs, false);
   if (left === null) return null;
@@ -55,12 +55,11 @@ export function ItoTimeLeft({ timeLeftMs }: { timeLeftMs: number | null }) {
 export function TimeLeft({ doors }: { doors: DoorsView }) {
   const received = doors.timeLeftMs;
   const isPaused = doors.isTimePaused;
-  const counted = useCountdown(received, isPaused);
+  const left = useCountdown(received, isPaused);
 
   if (doors.timeLimitMin === 0) return null;
   // 残りを数えない段階。質問の段階の時間切れ中だけ「時間切れ」と出し、それ以外 (答えの確定前・終了後) は何も出さない
-  if (received === null) return doors.isTimeUp ? <span className="time-left is-up">時間切れ</span> : null;
-  const left = counted ?? received;
+  if (left === null) return doors.isTimeUp ? <span className="time-left is-up">時間切れ</span> : null;
   const tone = isPaused ? '' : toneOf(left);
   return (
     <span className={`time-left ${tone}`} role="timer" aria-label={`残り時間 ${formatLeft(left)}`}>
