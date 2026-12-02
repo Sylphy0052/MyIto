@@ -61,6 +61,15 @@ const guestTimer = await until(guest.locator('[role="timer"]').waitFor({ timeout
 check('playing中は全員に残り時間が出る', hostTimer && guestTimer);
 await host.screenshot({ path: `${out}/02-playing-host.png`, fullPage: true });
 
+// 前提の検査: 1分を6秒に縮めて起動していないと、時間切れを待つ所で原因の分からないタイムアウトになる
+const timerText = hostTimer ? ((await host.locator('[role="timer"]').textContent()) ?? '') : '';
+const mmss = timerText.match(/(\d+):(\d{2})/);
+if (!mmss || Number(mmss[1]) * 60 + Number(mmss[2]) > 10) {
+  console.log(`FAIL: 前提: サーバを DOORS_MINUTE_MS=6000 で起動していない (残り時間の表示: "${timerText}")`);
+  await browser.close();
+  process.exit(1);
+}
+
 // ホストだけ置く
 await host.getByRole('button', { name: '列の右端に置く' }).first().click();
 
@@ -72,12 +81,68 @@ if (hasNotice) {
   const text = (await host.locator('.notice').first().textContent()) ?? '';
   check('noticeに自動で置いたゲストの名前が出る', text.includes('ゲスト'), text);
 }
+// ホストが先に置いたので、自動で置かれたゲストのカードは列の右端にある
+const owners = (await host.locator('.slot[data-slot] .card-owner').allTextContents()).map((s) => s.trim());
+check('自動で置かれたゲストのカードが列の右端にある', owners.length >= 2 && owners.at(-1) === 'ゲスト', owners.join(' / '));
 check('残り時間の表示が消える', await until(host.locator('[role="timer"]').waitFor({ state: 'detached', timeout: 5000 })));
 // めくり (1.2秒 x 2枚) が終わるのを待つ
 await host.waitForTimeout(4000);
 await host.screenshot({ path: `${out}/04-result-host.png`, fullPage: true });
 const phaseText = (await host.locator('body').textContent()) ?? '';
 check('めくり中の表示が消えている', !phaseText.includes('めくっています'));
+
+/** 別のルームを2人で作り、制限時間を選んで開始する (limit が null なら既定のまま) */
+async function startRoom(hostName, guestName, limit) {
+  const h = await newClient(hostName);
+  const g = await newClient(guestName);
+  await enter(h);
+  await h.locator('.code').waitFor();
+  const c = ((await h.locator('.code').textContent()) ?? '').trim();
+  await enter(g, c);
+  await g.getByText('ホストが開始するのを待っています').waitFor();
+  if (limit !== null) {
+    await limitSelect(h).selectOption(String(limit));
+    await g.getByText(`制限時間 ${limit} 分`).waitFor({ timeout: 5000 });
+  }
+  await h.getByRole('button', { name: /配って開始/ }).click();
+  await h.getByRole('button', { name: '列の右端に置く' }).first().waitFor({ timeout: 5000 });
+  return { h, g };
+}
+const placeMine = (p) => p.getByRole('button', { name: '列の右端に置く' }).first().click();
+
+// 切断者あり: ゲストが置かずに抜けたまま時間切れ → ゲストの手札は外され、noticeに不在が出る
+{
+  const { h, g } = await startRoom('ホストB', 'ゲストB', 1);
+  await placeMine(h);
+  await g.context().close();
+  const ok = await until(h.getByText('時間切れです').waitFor({ timeout: 12000 }));
+  const text = ok ? ((await h.locator('.notice').first().textContent()) ?? '') : '';
+  check('切断者あり: noticeに不在が出て自動配置は出ない', text.includes('ゲストB さんが不在') && !text.includes('自動で置きました'), text);
+  const owners = (await h.locator('.slot[data-slot] .card-owner').allTextContents()).map((s) => s.trim());
+  check('切断者あり: 列には置いた人のカードだけが並ぶ', owners.length === 1 && owners[0] === 'ホストB', owners.join(' / '));
+  await h.screenshot({ path: `${out}/05-absent-host.png`, fullPage: true });
+}
+
+// 締切前のオープン: 全員置いてすぐオープンし、締切 (6秒) を過ぎても時間切れが出ない
+{
+  const { h, g } = await startRoom('ホストC', 'ゲストC', 1);
+  await placeMine(h);
+  await placeMine(g);
+  await h.getByRole('button', { name: /^オープン/ }).click();
+  await h.waitForTimeout(9000);
+  const body = (await h.locator('body').textContent()) ?? '';
+  check('締切前のオープン: 締切を過ぎても時間切れが出ない', !body.includes('時間切れ'));
+  check('締切前のオープン: めくりが終わっている', !body.includes('めくっています'));
+}
+
+// 制限なし (既定): 残り時間が出ず、締切相当の時間を過ぎても playing のまま
+{
+  const { h } = await startRoom('ホストD', 'ゲストD', null);
+  await h.waitForTimeout(8000);
+  check('制限なし: 残り時間が出ない', (await h.locator('[role="timer"]').count()) === 0);
+  const body = (await h.locator('body').textContent()) ?? '';
+  check('制限なし: 時間が過ぎても置くのを待ったまま', body.includes('全員が置くまで待つ') && !body.includes('時間切れ'));
+}
 
 await browser.close();
 const failed = results.filter((r) => !r).length;
