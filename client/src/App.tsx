@@ -17,6 +17,8 @@ const BACKDROP_CARDS = [
 ];
 // トランプに近いカードの縦横比
 const CARD_ASPECT = 1.4;
+// 再接続ボタンを押してから、join を人の操作として数えてもらえる時間
+const MANUAL_REJOIN_WINDOW_MS = 60_000;
 
 function Backdrop() {
   return (
@@ -55,8 +57,9 @@ export function App() {
   const [shutdownNotified, setShutdownNotified] = useState(false);
   // 放置でサーバに切られたときの告知。自動再接続しないので再接続ボタンを出す。接続し直したら消す
   const [idleClosed, setIdleClosed] = useState<IdleCloseNotice | null>(null);
-  // 再接続ボタンで入り直すところか。サーバに人の操作として数えてもらうため、join が通るまで manual を付ける
-  const isManualRejoin = useRef(false);
+  // 再接続ボタンを押した時刻。押してから一定時間内の join だけ manual を付け、サーバに人の操作として数えてもらう
+  // (接続に失敗し続けた後の、ずっと後の自動再接続まで操作として数えないように期限を付ける)
+  const manualRejoinAt = useRef(0);
   const errorTimer = useRef<number | undefined>(undefined);
   const [bgmVolume, setBgmVolume] = useBgmVolume();
   useBgm(bgmCategoryFor(view), bgmVolume);
@@ -79,9 +82,10 @@ export function App() {
       const s = loadSession();
       if (!s) return;
       const current = ++generation;
-      const res = await send('join', { code: s.code, name: s.name, token: s.token, manual: isManualRejoin.current });
+      const manual = Date.now() - manualRejoinAt.current < MANUAL_REJOIN_WINDOW_MS;
+      const res = await send('join', { code: s.code, name: s.name, token: s.token, manual });
       if (current !== generation) return;
-      if (res.ok || !res.retry) isManualRejoin.current = false;
+      if (res.ok || !res.retry) manualRejoinAt.current = 0;
       if (res.ok) return;
       showError(res.error);
       // 一時的な失敗はセッションを残して再試行し、サーバが断ったとき (ルームや席が無い) だけ捨てる
@@ -94,7 +98,11 @@ export function App() {
     };
     const onDisconnect = () => setConnected(false);
     const onShutdown = (_notice: ShutdownNotice) => setShutdownNotified(true);
-    const onIdleClose = (notice: IdleCloseNotice) => setIdleClosed(notice);
+    // 告知を受けたら自分から切る。サーバが切るまでの1秒の間に操作したり、まだつながっているソケットで再接続ボタンを押したりできないようにする
+    const onIdleClose = (notice: IdleCloseNotice) => {
+      setIdleClosed(notice);
+      socket.disconnect();
+    };
     // 同じ席へ別のソケットが入ったときの生存確認。すぐ応答して、サーバに閉じられないようにする
     const onSeatProbe = (ack: () => void) => ack();
     socket.on('connect', rejoin);
@@ -125,7 +133,7 @@ export function App() {
 
   /** 放置で切られた後の再接続。告知を消して「再接続しています」のバナーへ切り替え、つながったら rejoin が同じ席へ戻す */
   const reconnect = () => {
-    isManualRejoin.current = true;
+    manualRejoinAt.current = Date.now();
     setIdleClosed(null);
     socket.connect();
   };
