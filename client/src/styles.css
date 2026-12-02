@@ -1659,3 +1659,16 @@ dialog.howto::backdrop {
     max-height: 90vh;
   }
 }
+.howto-section h3 {
+  margin: var(--sp-4) 0 var(--sp-2);
+}
+.howto-step {
+  margin: var(--sp-3) 0;
+}
+.howto-step h4 {
+  margin: 0 0 var(--sp-1);
+}
+.howto-step img {
+  display: block;
+  margin-top: var(--sp-2);
+}
