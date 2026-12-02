@@ -1694,6 +1694,7 @@ dialog.howto::backdrop {
   display: block;
   margin-top: var(--sp-2);
   background: #fff;
+  color: #222; /* 画像が読めずaltが出るとき、白地で読める色にする (アプリはダークテーマ) */
 }
 .howto-step img {
   display: block;
