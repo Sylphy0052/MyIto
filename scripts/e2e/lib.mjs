@@ -18,6 +18,7 @@ export async function readMyValues(page) {
 export async function placeAll(pages, order) {
   const cards = [];
   for (const page of pages) for (const value of await readMyValues(page)) cards.push({ page, value });
+  if (cards.length === 0) throw new Error('placeAll: 手札の数字を読めなかった');
   cards.sort((x, y) => (order === 'desc' ? y.value - x.value : x.value - y.value));
   for (const [i, { page, value }] of cards.entries()) {
     await page

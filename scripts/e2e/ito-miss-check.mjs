@@ -16,15 +16,17 @@ const check = (name, ok) => {
 };
 
 const names = ['ホスト', 'ゲストA', 'ゲストB'];
-async function newClient(name) {
+const FIRST_ROWS = 10; // client/src/ItoMisses.tsx の FIRST_ROWS と同じ
+const CARDS = 5 * names.length; // 1人5枚 × 3人。大きい順に置くと、左端の1枚を除く全部がずれる
+const MISS_ROWS = CARDS - 1;
+async function newClient() {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' });
   const page = await ctx.newPage();
-  page.name_ = name;
   return page;
 }
-async function enter(page, code) {
+async function enter(page, name, code) {
   await page.goto(base);
-  await page.getByLabel('ニックネーム').fill(page.name_);
+  await page.getByLabel('ニックネーム').fill(name);
   if (code) {
     await page.getByPlaceholder('ルームコード').fill(code);
     await page.getByRole('button', { name: '入室' }).click();
@@ -56,11 +58,11 @@ async function playRound(host, players, perPlayer, order) {
 try {
   const players = await Promise.all(names.map(newClient));
   const [host, a, b] = players;
-  await enter(host);
+  await enter(host, names[0]);
   await host.locator('.code').waitFor();
   const code = ((await host.locator('.code').textContent()) ?? '').trim();
-  await enter(a, code);
-  await enter(b, code);
+  await enter(a, names[1], code);
+  await enter(b, names[2], code);
   await a.getByText('ホストが開始するのを待っています').waitFor();
   await b.getByText('ホストが開始するのを待っています').waitFor();
   const backToLobby = async () => {
@@ -89,12 +91,12 @@ try {
   // 2) 1人5枚、大きい順 → 14行のうち先頭10行と「残り4枚も表示」
   await playRound(host, players, 5, 'desc');
   await host.locator('.ito-misses').waitFor({ timeout: 5000 });
-  check('5枚ずつ・大きい順: 先頭10行', (await host.locator('.ito-misses li').count()) === 10);
-  const more = host.getByRole('button', { name: '残り4枚も表示' });
+  check('5枚ずつ・大きい順: 先頭10行', (await host.locator('.ito-misses li').count()) === FIRST_ROWS);
+  const more = host.getByRole('button', { name: `残り${MISS_ROWS - FIRST_ROWS}枚も表示` });
   check('「残り4枚も表示」が出る', (await more.count()) === 1);
   await host.locator('.result').screenshot({ path: `${out}/miss-5cards-head.png` });
   await more.click();
-  check('押すと全14行になる', (await host.locator('.ito-misses li').count()) === 14);
+  check(`押すと全${MISS_ROWS}行になる`, (await host.locator('.ito-misses li').count()) === MISS_ROWS);
   check('全件表示後はボタンが消える', (await host.getByRole('button', { name: /^残り/ }).count()) === 0);
   check('5枚ずつ・390pxで横あふれしない', !(await overflow(host)));
   await host.locator('.result').screenshot({ path: `${out}/miss-5cards-all.png` });

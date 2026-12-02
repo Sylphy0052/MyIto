@@ -1,6 +1,6 @@
 import type { RoomView } from './types';
 
-/** itoの並び判定。クライアントの表示・BGM・結果の一覧が同じ判定を使うため1か所に置く */
+// itoの並び判定。クライアントの表示・BGM・結果の一覧が同じ判定を使うため1か所に置く
 
 /** めくった位置 i の正誤。左隣より大きければ正しい */
 export function verdictAt(row: readonly { value: number | null }[], i: number): boolean {
