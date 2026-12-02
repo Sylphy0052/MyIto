@@ -110,11 +110,7 @@ async function makeRoom() {
   await a.getByRole('button', { name: '提案' }).click();
   await b.getByRole('button', { name: 'OK', exact: true }).click();
   await host.locator('.reply-button.tone-ok').first().waitFor({ timeout: 10000 });
-  await host
-    .getByRole('button', { name: /正解/ })
-    .filter({ hasNotText: '不正解' })
-    .first()
-    .click();
+  await host.getByRole('button', { name: /正解/ }).filter({ hasNotText: '不正解' }).first().click();
   // 遊び方の見出しにも「結果」があるので、結果画面だけにある要素で待つ
   await a.locator('.result-actions').waitFor({ timeout: 10000 });
   await shot(a, 'doors-4-result');

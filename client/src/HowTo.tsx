@@ -42,6 +42,7 @@ function HowToDialog({ open, initialMode, onClose }: DialogProps) {
   }, [open]);
 
   return (
+    // biome-ignore lint/a11y/useKeyWithClickEvents: パネル外クリックはマウス用の補助。キーボードはEscと閉じるボタンで閉じられる
     <dialog
       ref={ref}
       className="howto"
@@ -76,12 +77,7 @@ function HowToDialog({ open, initialMode, onClose }: DialogProps) {
             </button>
           ))}
         </div>
-        <div
-          className="howto-body"
-          role="tabpanel"
-          id={`${tabsId}-panel`}
-          aria-labelledby={`${tabsId}-${mode}`}
-        >
+        <div className="howto-body" role="tabpanel" id={`${tabsId}-panel`} aria-labelledby={`${tabsId}-${mode}`}>
           {mode === 'ito' ? <HowToIto /> : <HowToDoors />}
         </div>
       </div>
