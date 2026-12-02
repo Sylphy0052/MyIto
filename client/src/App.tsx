@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { ClientEventName, ClientEventPayloads, RoomView, ShutdownNotice } from '../../shared/types';
+import type { ClientEventName, ClientEventPayloads, IdleCloseNotice, RoomView, ShutdownNotice } from '../../shared/types';
 import { AnimatePresence, m, useIsPresent, type HTMLMotionProps } from 'motion/react';
 import { clearSession, loadSession, saveSession, send, socket } from './socket';
 import { Entry } from './Entry';
@@ -17,6 +17,8 @@ const BACKDROP_CARDS = [
 ];
 // トランプに近いカードの縦横比
 const CARD_ASPECT = 1.4;
+// 再接続ボタンを押してから、join を人の操作として数えてもらえる時間
+const MANUAL_REJOIN_WINDOW_MS = 60_000;
 
 function Backdrop() {
   return (
@@ -53,6 +55,11 @@ export function App() {
   const [connected, setConnected] = useState(socket.connected);
   // サーバの終了告知を受けたか。再接続しても消さず、次に入室したときに消す
   const [shutdownNotified, setShutdownNotified] = useState(false);
+  // 放置でサーバに切られたときの告知。自動再接続しないので再接続ボタンを出す。接続し直したら消す
+  const [idleClosed, setIdleClosed] = useState<IdleCloseNotice | null>(null);
+  // 再接続ボタンを押した時刻。押してから一定時間内の join だけ manual を付け、サーバに人の操作として数えてもらう
+  // (接続に失敗し続けた後の、ずっと後の自動再接続まで操作として数えないように期限を付ける)
+  const manualRejoinAt = useRef(0);
   const errorTimer = useRef<number | undefined>(undefined);
   const [bgmVolume, setBgmVolume] = useBgmVolume();
   useBgm(bgmCategoryFor(view), bgmVolume);
@@ -70,12 +77,16 @@ export function App() {
     let retryTimer: number | undefined;
     const rejoin = async () => {
       setConnected(true);
+      setIdleClosed(null);
       window.clearTimeout(retryTimer);
       const s = loadSession();
       if (!s) return;
       const current = ++generation;
-      const res = await send('join', { code: s.code, name: s.name, token: s.token });
-      if (current !== generation || res.ok) return;
+      const manual = Date.now() - manualRejoinAt.current < MANUAL_REJOIN_WINDOW_MS;
+      const res = await send('join', { code: s.code, name: s.name, token: s.token, manual });
+      if (current !== generation) return;
+      if (res.ok || !res.retry) manualRejoinAt.current = 0;
+      if (res.ok) return;
       showError(res.error);
       // 一時的な失敗はセッションを残して再試行し、サーバが断ったとき (ルームや席が無い) だけ捨てる
       if (res.retry) {
@@ -87,12 +98,21 @@ export function App() {
     };
     const onDisconnect = () => setConnected(false);
     const onShutdown = (_notice: ShutdownNotice) => setShutdownNotified(true);
+    // 告知を受けたら自分から切る。サーバが切るまでの1秒の間に操作したり、まだつながっているソケットで再接続ボタンを押したりできないようにする
+    const onIdleClose = (notice: IdleCloseNotice) => {
+      // 進行中の join の結果と再試行は捨てる (切った後に告知を消して「接続中」に戻さないように)
+      generation += 1;
+      window.clearTimeout(retryTimer);
+      setIdleClosed(notice);
+      socket.disconnect();
+    };
     // 同じ席へ別のソケットが入ったときの生存確認。すぐ応答して、サーバに閉じられないようにする
     const onSeatProbe = (ack: () => void) => ack();
     socket.on('connect', rejoin);
     socket.on('disconnect', onDisconnect);
     socket.on('state', setView);
     socket.on('shutdown', onShutdown);
+    socket.on('idle-close', onIdleClose);
     socket.on('seat:probe', onSeatProbe);
     if (socket.connected) void rejoin();
     return () => {
@@ -102,6 +122,7 @@ export function App() {
       socket.off('disconnect', onDisconnect);
       socket.off('state', setView);
       socket.off('shutdown', onShutdown);
+      socket.off('idle-close', onIdleClose);
       socket.off('seat:probe', onSeatProbe);
     };
   }, [showError]);
@@ -111,6 +132,13 @@ export function App() {
     if (!res.ok) return showError(res.error);
     saveSession({ code: res.code!, token: res.token!, name });
     setShutdownNotified(false);
+  };
+
+  /** 放置で切られた後の再接続。告知を消して「再接続しています」のバナーへ切り替え、つながったら rejoin が同じ席へ戻す */
+  const reconnect = () => {
+    manualRejoinAt.current = Date.now();
+    setIdleClosed(null);
+    socket.connect();
   };
 
   const leave = async () => {
@@ -142,13 +170,21 @@ export function App() {
           ))}
         </select>
       </label>
+      {idleClosed && (
+        <div className="shutdown-notice idle-notice" role="alert">
+          {idleClosed.idleMin}分のあいだ操作が無かったため、接続を切りました。
+          <button className="small" onClick={reconnect}>
+            再接続
+          </button>
+        </div>
+      )}
       {shutdownNotified && (
         <div className="shutdown-notice" role="alert">
           サーバが再起動します。まもなく切断され、ルームは消えます。数分後にもう一度入室してください。
         </div>
       )}
       <AnimatePresence>
-        {!connected && (
+        {!connected && !idleClosed && (
           <m.div
             key="banner"
             className="banner"

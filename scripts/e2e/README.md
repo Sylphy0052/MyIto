@@ -22,8 +22,11 @@ Chromeは`/usr/bin/google-chrome`を使う (`--no-sandbox`)。別の場所なら
 | `ai-gm-check.mjs <URL> <出力dir>` | AI GMを1クライアントで通す (19項目)。答えの非公開、質問への回答、失敗の通知・失敗ラベル・順番待ち・取り消し・再試行、解答3種、結果画面、スマホ幅の横あふれ。サーバは`mock-ask-doors.mjs`に向けて起動する |
 | `mock-ask-doors.mjs [ポート]` | 10の扉用のASKモック。答えは「ペンギン」固定。質問に「失敗」を含むと、その質問の1回目だけ HTTP 500。解答は「ペンギン」を含むと正解、「鳥」だけだとおしい、それ以外は不正解。答えがテーマに合うかは見られない |
 | `ai-live-ui.mjs <URL> <出力dir> [テーマ ...]` | 本物のASKで、テーマごとにAI GMが決めた答えを画面から読んで一覧にする (テーマ省略時は内蔵の8件と指定なし2件)。合っているかは人が出力と画像で判断する。サーバは本物のキーで起動する |
+| `howto-shots.mjs <URL> [出力dir]` | アプリ内の遊び方に載せる画面を撮ってwebpで出す。詳細は下の「遊び方の画像を撮り直す」 |
 | `entry-shot.mjs <URL> <出力dir>` | ログイン画面のタイトルを320/360/390/1280px幅で撮る |
 | `topic-clamp-check.mjs <URL> <出力dir>` | 390x844で、ゲーム中のお題が3行に省略されること、タップ・Enter・Spaceで全文と3行を切り替えられること、短いお題とロビーでは省略しないこと、ロビーへ戻ると3行に戻ることを、itoと10の扉で確かめる。環境変数`CHROME_PATH`でChromeの場所を上書きできる |
+| `idle-close-check.mjs <URL> <出力dir>` | 操作の無い部屋がサーバに切られたとき、告知が出て「再接続しています」のバナーが出ないこと、再接続ボタンで同じ部屋へ戻ることを見る。サーバは`ROOM_ACTION_IDLE_MS=60000`で起動する (切断まで最大約2分) |
+| `idle-close-sockets.mjs <URL>` | ブラウザを使わず6本のソケットで、放置した部屋だけが切られること、操作を続けた部屋は残ること、tokenだけの入り直しでは延命しないこと、再接続ボタン相当 (`manual`) で戻った部屋は直後の掃除で切られないことを見る。サーバは`ROOM_ACTION_IDLE_MS=60000`で起動する (約3分半)。始めていない部屋を3つ作るので、直前の確認で作った部屋が残っていると、同じIPの未開始ルームの上限 (5部屋) で作成を断られる。続けて流すときはサーバを起動し直す |
 | `mock-ask.mjs [ポート]` | ASK APIの簡易モック (お題を1.5秒後に返す)。`ASK_API_URL=http://localhost:47301`で向けて使う (httpはlocalhostだけ許可される)。このとき`ASK_API_KEY`と`ASK_PROJECT_ID`はダミー値 (例: `dummy`と`1`) でよい |
 
 モックは127.0.0.1で待ち受けるため、ホストで起動したサーバからしか届かない。コンテナ内のサーバからは届かない (compose.yamlにhost-gatewayの設定が無く、server/ai.tsがhttpをlocalhost/127.0.0.1/[::1]だけ許すため)。
@@ -31,4 +34,18 @@ Chromeは`/usr/bin/google-chrome`を使う (`--no-sandbox`)。別の場所なら
 ## 注意
 
 - `npm start`はrepoのルートに`.env`があれば読む (プロセスにある環境変数が優先)。無ければ`ASK_API_KEY`と`ASK_PROJECT_ID`をプロセスの環境変数で渡す
-- 撮影したスクリーンショットはrepoに置かない
+- 撮影したスクリーンショットはrepoに置かない。例外は、アプリ内の遊び方に載せる画像 (`client/public/howto/*.webp`)。配信物なので置く
+
+## 遊び方の画像を撮り直す
+
+UIやルールを変えたら、`howto-shots.mjs`で撮り直して`client/public/howto/`へ出し、画像の差分もcommitする。
+
+```
+npm run build   # 先にクライアントをビルドしてサーバを起動する (PORT=<ポート> npm start)
+cd scripts/e2e
+node howto-shots.mjs <URL>   # 出力先は既定で ../../client/public/howto
+```
+
+- itoと10の扉 (GMは人間のホスト) をそれぞれ3クライアントで進め、各手順の画面を`.room`の要素単位で撮る。390px幅・`deviceScaleFactor: 2`・reduced-motionで、ffmpeg (libwebp) でwebpへ変換する
+- 数字の配りとお題はランダムなので、撮り直すと中身が変わる
+- 撮る枚数を増やしたら、`client/src/HowToIto.tsx`・`HowToDoors.tsx`の`<Step shot="...">`も合わせる
