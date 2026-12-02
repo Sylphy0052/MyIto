@@ -1,0 +1,129 @@
+// 遊び方 (client/src/HowTo*.tsx) に載せる画面の写真を撮り、webpに変換して出力dirへ置く
+// ito (3枚) と10の扉 (4枚) を複数クライアントで進めて、各手順の画面を要素単位で撮る
+// 使い方: node howto-shots.mjs <base URL> [出力dir (既定: ../../client/public/howto)]
+// 必要: ffmpeg (libwebp)。環境変数CHROME_PATHでChromeの場所を上書きできる
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { launchChrome } from './lib.mjs';
+
+const base = process.argv[2] ?? 'http://localhost:47213';
+const out = process.argv[3] ?? new URL('../../client/public/howto', import.meta.url).pathname;
+mkdirSync(out, { recursive: true });
+const tmp = mkdtempSync(join(tmpdir(), 'howto-'));
+
+const ANSWER = 'ペンギン';
+const WEBP_QUALITY = '80';
+const browser = await launchChrome();
+
+async function newClient(name) {
+  const ctx = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    deviceScaleFactor: 2,
+    reducedMotion: 'reduce',
+  });
+  const page = await ctx.newPage();
+  page.name_ = name;
+  return page;
+}
+async function enter(page, code) {
+  await page.goto(base);
+  await page.getByLabel('ニックネーム').fill(page.name_);
+  if (code) {
+    await page.getByPlaceholder('ルームコード').fill(code);
+    await page.getByRole('button', { name: '入室' }).click();
+  } else {
+    await page.getByRole('button', { name: 'ルームを作る' }).click();
+  }
+}
+// ヘッダの下の本体を撮る。ルーム全体を撮ると遊び方のボタンも写るので、.room を使う
+const shot = async (page, file) => {
+  await page.waitForTimeout(600);
+  await page.locator('.room').screenshot({ path: join(tmp, `${file}.png`) });
+};
+
+// 3人でルームを作り、ロビーまで進める
+async function makeRoom() {
+  const host = await newClient('ホスト');
+  const a = await newClient('ゲストA');
+  const b = await newClient('ゲストB');
+  await enter(host);
+  await host.locator('.code').waitFor();
+  const code = ((await host.locator('.code').textContent()) ?? '').trim();
+  await enter(a, code);
+  await enter(b, code);
+  await a.getByText('ホストが開始するのを待っています').waitFor();
+  await b.getByText('ホストが開始するのを待っています').waitFor();
+  return { host, a, b };
+}
+
+// ito
+{
+  const { host, a, b } = await makeRoom();
+  await host.getByRole('button', { name: /^配って開始/ }).click();
+  const players = [host, a, b];
+  for (const p of players) await p.getByPlaceholder('例えを書く').first().waitFor({ timeout: 10000 });
+  await players[1].getByPlaceholder('例えを書く').first().fill('朝ごはんの量');
+  await shot(a, 'ito-1-clue');
+  for (const p of players) {
+    await p.getByPlaceholder('例えを書く').first().fill('例え');
+    await p.getByRole('button', { name: '列の右端に置く' }).first().click();
+  }
+  await shot(host, 'ito-2-place');
+  await host.getByRole('button', { name: /^オープン/ }).click();
+  await host.locator('.card-verdict').first().waitFor({ timeout: 10000 });
+  await shot(host, 'ito-3-open');
+  for (const p of players) await p.context().close();
+}
+
+// 10の扉 (GMはホスト)
+{
+  const { host, a, b } = await makeRoom();
+  await host.getByRole('radio', { name: '10の扉' }).click();
+  const gmSelect = host.locator('.field-row', { hasText: 'GMの決め方' }).locator('select').first();
+  await gmSelect.selectOption('named');
+  await host.locator('.field-row', { hasText: 'GMの決め方' }).locator('select').nth(1).selectOption({ label: 'ホスト' });
+  await host.getByRole('button', { name: /^開始/ }).click();
+  const answerInput = host.locator('input[placeholder^="答え"]');
+  await answerInput.waitFor({ timeout: 10000 });
+  await answerInput.fill(ANSWER);
+  await shot(host, 'doors-1-answer');
+  // 解答の「正解」は押す前に window.confirm が出る
+  host.on('dialog', (d) => void d.accept());
+  await host.getByRole('button', { name: '確定' }).click();
+
+  await a.locator('input[placeholder^="例"]').fill('生き物ですか?');
+  await a.getByRole('button', { name: '提案' }).click();
+  await b.getByRole('button', { name: 'OK', exact: true }).waitFor({ timeout: 10000 });
+  await shot(b, 'doors-2-propose');
+  await b.getByRole('button', { name: 'OK', exact: true }).click();
+  await host.locator('.reply-button.tone-ok').first().waitFor({ timeout: 10000 });
+  await shot(host, 'doors-3-reply');
+  await host.locator('.reply-button.tone-ok').first().click();
+
+  await a.getByRole('radio', { name: '解答' }).click();
+  await a.locator('input[placeholder^="答え"]').fill(ANSWER);
+  await a.getByRole('button', { name: '提案' }).click();
+  await b.getByRole('button', { name: 'OK', exact: true }).click();
+  await host.locator('.reply-button.tone-ok').first().waitFor({ timeout: 10000 });
+  await host
+    .getByRole('button', { name: /正解/ })
+    .filter({ hasNotText: '不正解' })
+    .first()
+    .click();
+  // 遊び方の見出しにも「結果」があるので、結果画面だけにある要素で待つ
+  await a.locator('.result-actions').waitFor({ timeout: 10000 });
+  await shot(a, 'doors-4-result');
+  for (const p of [host, a, b]) await p.context().close();
+}
+
+await browser.close();
+
+// png -> webp
+for (const f of readdirSync(tmp).filter((n) => n.endsWith('.png'))) {
+  const dest = join(out, f.replace(/\.png$/, '.webp'));
+  execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-i', join(tmp, f), '-quality', WEBP_QUALITY, dest]);
+  console.log(`wrote ${dest}`);
+}
+rmSync(tmp, { recursive: true, force: true });
