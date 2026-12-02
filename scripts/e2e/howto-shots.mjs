@@ -10,7 +10,6 @@ import { launchChrome } from './lib.mjs';
 
 const base = process.argv[2] ?? 'http://localhost:47213';
 const out = process.argv[3] ?? new URL('../../client/public/howto', import.meta.url).pathname;
-mkdirSync(out, { recursive: true });
 try {
   const encoders = execFileSync('ffmpeg', ['-hide_banner', '-encoders'], { encoding: 'utf8' });
   if (!encoders.includes('libwebp')) throw new Error('libwebp が無い');
@@ -21,24 +20,24 @@ try {
 const tmp = mkdtempSync(join(tmpdir(), 'howto-'));
 // 撮影やffmpegが途中で失敗しても、一時ディレクトリを残さない
 process.on('exit', () => rmSync(tmp, { recursive: true, force: true }));
+for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => process.exit(130));
 
 const ANSWER = 'ペンギン';
 const WEBP_QUALITY = '80';
 const browser = await launchChrome();
 
-async function newClient(name) {
+async function newClient() {
   const ctx = await browser.newContext({
     viewport: { width: 390, height: 844 },
     deviceScaleFactor: 2,
     reducedMotion: 'reduce',
   });
   const page = await ctx.newPage();
-  page.name_ = name;
   return page;
 }
-async function enter(page, code) {
+async function enter(page, name, code) {
   await page.goto(base);
-  await page.getByLabel('ニックネーム').fill(page.name_);
+  await page.getByLabel('ニックネーム').fill(name);
   if (code) {
     await page.getByPlaceholder('ルームコード').fill(code);
     await page.getByRole('button', { name: '入室' }).click();
@@ -54,14 +53,14 @@ const shot = async (page, file) => {
 
 // 3人でルームを作り、ロビーまで進める
 async function makeRoom() {
-  const host = await newClient('ホスト');
-  const a = await newClient('ゲストA');
-  const b = await newClient('ゲストB');
-  await enter(host);
+  const host = await newClient();
+  const a = await newClient();
+  const b = await newClient();
+  await enter(host, 'ホスト');
   await host.locator('.code').waitFor();
   const code = ((await host.locator('.code').textContent()) ?? '').trim();
-  await enter(a, code);
-  await enter(b, code);
+  await enter(a, 'ゲストA', code);
+  await enter(b, 'ゲストB', code);
   await a.getByText('ホストが開始するのを待っています').waitFor();
   await b.getByText('ホストが開始するのを待っています').waitFor();
   return { host, a, b };
@@ -94,9 +93,9 @@ try {
   {
     const { host, a, b } = await makeRoom();
     await host.getByRole('radio', { name: '10の扉' }).click();
-    const gmSelect = host.locator('.field-row', { hasText: 'GMの決め方' }).locator('select').first();
-    await gmSelect.selectOption('named');
-    await host.locator('.field-row', { hasText: 'GMの決め方' }).locator('select').nth(1).selectOption({ label: 'ホスト' });
+    const gmRow = host.locator('.field-row', { hasText: 'GMの決め方' });
+    await gmRow.locator('select').first().selectOption('named');
+    await gmRow.locator('select').nth(1).selectOption({ label: 'ホスト' });
     await host.getByRole('button', { name: /^開始/ }).click();
     const answerInput = host.locator('input[placeholder^="答え"]');
     await answerInput.waitFor({ timeout: 10000 });
@@ -136,6 +135,7 @@ for (const f of readdirSync(tmp).filter((n) => n.endsWith('.png'))) {
   const dest = join(tmp, f.replace(/\.png$/, '.webp'));
   execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-i', join(tmp, f), '-quality', WEBP_QUALITY, dest]);
 }
+mkdirSync(out, { recursive: true });
 for (const f of readdirSync(tmp).filter((n) => n.endsWith('.webp'))) {
   copyFileSync(join(tmp, f), join(out, f));
   console.log(`wrote ${join(out, f)}`);
