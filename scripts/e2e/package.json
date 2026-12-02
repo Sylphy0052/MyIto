@@ -16,6 +16,7 @@
     "topic-clamp-check": "node topic-clamp-check.mjs",
     "idle-close-check": "node idle-close-check.mjs",
     "idle-close-sockets": "node idle-close-sockets.mjs",
+    "multiroom18": "node multiroom18.mjs",
     "mock-ask": "node mock-ask.mjs",
     "mock-ask-doors": "node mock-ask-doors.mjs"
   },
