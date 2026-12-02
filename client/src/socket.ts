@@ -39,7 +39,11 @@ export function loadSession(): Session | null {
 }
 
 export function saveSession(s: Session): void {
-  localStorage.setItem(SESSION_KEY, JSON.stringify(s));
+  try {
+    localStorage.setItem(SESSION_KEY, JSON.stringify(s));
+  } catch {
+    // 保存できなくても入室は続ける (自動再入室ができないだけ)
+  }
 }
 
 export function clearSession(): void {

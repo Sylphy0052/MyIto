@@ -113,7 +113,12 @@ if (existsSync(clientDir)) {
       },
     }),
   );
-  app.get('/{*path}', (_req, res) => {
+  app.get('/{*path}', (req, res) => {
+    // 拡張子付きで見つからない資源 (音声・JS など) は HTML を返さず 404 にする
+    if (/\.[A-Za-z0-9]+$/.test(req.path)) {
+      res.sendStatus(404);
+      return;
+    }
     res.set('Cache-Control', 'no-cache');
     // rootを渡すと、配置先パスの`.xxx`ディレクトリ (dotfiles判定) に影響されない
     res.sendFile('index.html', { root: clientDir });
@@ -314,12 +319,13 @@ function driveAiGm(room: Room): void {
   }
   const p = round.nextForAi();
   if (!p) return;
+  const history = aiHistory(round);
   round.beginAi(p);
   const { id, kind, text } = p;
   const secret = { answer: round.answer, memo: round.memo };
   const job =
     kind === 'question'
-      ? answerQuestion(room.code, room.doorsSettings.aiModel, secret, aiHistory(round), text).then((reply) => {
+      ? answerQuestion(room.code, room.doorsSettings.aiModel, secret, history, text).then((reply) => {
           if (isCurrentRound(room, round) && round.isAwaitingAi(id)) round.applyAiQuestion(id, reply);
         })
       : judge(room.code, room.doorsSettings.aiModel, secret, text).then(({ verdict, reason }) => {

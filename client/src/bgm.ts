@@ -110,6 +110,10 @@ function preloadNext(category: BgmCategory, currentTrack: number): void {
   audio.preload = 'auto';
   audio.src = bgmUrl(category, track);
   state.next[category] = { track, audio };
+  // 読み込みに失敗した先読みは捨てる (使うと無音のままになる)
+  audio.addEventListener('error', () => {
+    if (state.next[category]?.audio === audio) delete state.next[category];
+  });
 }
 
 /** 鳴るはずの曲が (再生の許可前に拒否されて) 止まっていれば、もう一度再生する */
