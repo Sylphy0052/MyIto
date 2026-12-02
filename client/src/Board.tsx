@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { m } from 'motion/react';
 import { isReadyToOpen, type CardView, type RoomView } from '../../shared/types';
+import { AiQa } from './AiQa';
 import { Card } from './Card';
 import { DEAL_INTERVAL_S } from './dealTiming';
 import type { Act } from './RoomScreen';
@@ -71,6 +72,7 @@ export function Board({ view, isHost, nameOf, act, onHint, isDealing }: Props) {
   const dragRef = useRef<Drag | null>(null);
   const rowRef = useRef<HTMLDivElement>(null);
   const handRef = useRef<HTMLDivElement>(null);
+  const aiHandRef = useRef<HTMLDivElement>(null);
   // 開始直後に表示されたときだけ、手札を1枚ずつ配る (途中参加や再接続では動かさない)
   const shouldDeal = useRef(isDealing);
   // ドラッグで外した列のカードは、ドロップ直後の描画で同じ key で付け直される。そのとき出現の演出を付けない。
@@ -84,12 +86,17 @@ export function Board({ view, isHost, nameOf, act, onHint, isDealing }: Props) {
   const row = view.order.map((id) => byId.get(id)!).filter(Boolean);
   const myCards = view.cards.filter((c) => c.ownerId === view.you).sort((a, b) => (a.value ?? 0) - (b.value ?? 0));
   const isPlaying = view.phase === 'playing';
+  const aiIds = new Set(view.aiPlayers.map((a) => a.id));
+  const aiHandCards = view.cards.filter((c) => aiIds.has(c.ownerId) && c.state === 'hand');
+  const isGenerating = view.aiPlayers.some((a) => a.hintState === 'waiting' || a.hintState === 'running');
   const revealedCount = view.phase === 'result' ? row.length : view.revealed;
   const placedCount = view.cards.filter((c) => c.state === 'placed').length;
   // 切断中の人の手札は待たないので、分母に入れない
   const connectedIds = new Set(view.players.filter((p) => p.connected).map((p) => p.id));
   const awaitedCount = view.cards.filter((c) => c.state === 'placed' || connectedIds.has(c.ownerId)).length;
   const isAllPlaced = isReadyToOpen(view.cards, view.players);
+
+  const ownerLabel = (id: string) => (aiIds.has(id) ? `${nameOf(id)} (AI)` : nameOf(id));
 
   const updateDrag = (next: Drag | null) => {
     dragRef.current = next;
@@ -118,8 +125,8 @@ export function Board({ view, isHost, nameOf, act, onHint, isDealing }: Props) {
   };
 
   // ドロップ時の判定で最新の view を使う
-  const latest = useRef({ byId, you: view.you, act });
-  latest.current = { byId, you: view.you, act };
+  const latest = useRef({ byId, you: view.you, act, aiIds });
+  latest.current = { byId, you: view.you, act, aiIds };
 
   const isDragging = drag !== null;
   useEffect(() => {
@@ -138,7 +145,9 @@ export function Board({ view, isHost, nameOf, act, onHint, isDealing }: Props) {
         y: e.clientY,
         isMoving,
         insertAt: rowRef.current ? findInsertIndex(rowRef.current, d.cardId, e.clientX, e.clientY) : null,
-        isOverHand: !!handRef.current && contains(handRef.current.getBoundingClientRect(), e.clientX, e.clientY),
+        isOverHand:
+          (!!handRef.current && contains(handRef.current.getBoundingClientRect(), e.clientX, e.clientY)) ||
+          (!!aiHandRef.current && contains(aiHandRef.current.getBoundingClientRect(), e.clientX, e.clientY)),
       });
     };
     const onUp = (e: PointerEvent) => {
@@ -147,10 +156,10 @@ export function Board({ view, isHost, nameOf, act, onHint, isDealing }: Props) {
       updateDrag(null);
       if (!d.isMoving) return;
       if (d.from === 'row') settle.current = d.cardId;
-      const { byId: cards, you, act: send } = latest.current;
+      const { byId: cards, you, act: send, aiIds: ais } = latest.current;
       if (d.insertAt !== null) {
         void send(d.from === 'hand' ? 'place' : 'move', { cardId: d.cardId, toIndex: d.insertAt });
-      } else if (d.from === 'row' && d.isOverHand && cards.get(d.cardId)?.ownerId === you) {
+      } else if (d.from === 'row' && d.isOverHand && (cards.get(d.cardId)?.ownerId === you || ais.has(cards.get(d.cardId)?.ownerId ?? ''))) {
         // 手札へ戻すカードは、列に付け直されない
         settle.current = null;
         void send('unplace', { cardId: d.cardId });
@@ -200,7 +209,7 @@ export function Board({ view, isHost, nameOf, act, onHint, isDealing }: Props) {
           <div key={isRevealed ? 'open' : 'closed'} className={isRevealed ? 'flip' : ''}>
             <Card
               card={c}
-              ownerName={nameOf(c.ownerId)}
+              ownerName={ownerLabel(c.ownerId)}
               isMine={c.ownerId === view.you}
               verdict={isRevealed ? verdictAt(row, i) : undefined}
             />
@@ -243,9 +252,12 @@ export function Board({ view, isHost, nameOf, act, onHint, isDealing }: Props) {
 
       {isPlaying &&
         (isHost ? (
-          <button className="primary big" disabled={!isAllPlaced} onClick={() => act('open')}>
-            {isAllPlaced ? 'オープン (小さい側から順にめくる)' : `全員が置くまで待つ (${placedCount} / ${awaitedCount})`}
-          </button>
+          <>
+            <button className="primary big" disabled={!isAllPlaced || isGenerating} onClick={() => act('open')}>
+              {isAllPlaced ? 'オープン (小さい側から順にめくる)' : `全員が置くまで待つ (${placedCount} / ${awaitedCount})`}
+            </button>
+            {isGenerating && <p className="muted">AIが例えを考えている間はオープンできません</p>}
+          </>
         ) : (
           <p className="muted">
             {isAllPlaced ? '全員置きました。ホストが「オープン」します' : `置いたカード ${placedCount} / ${awaitedCount}`}
@@ -299,9 +311,48 @@ export function Board({ view, isHost, nameOf, act, onHint, isDealing }: Props) {
         </section>
       )}
 
+      {view.aiPlayers.length > 0 && (
+        <section>
+          <h3>
+            AIの手札 <span className="muted">(数字は伏せ。ドラッグで列に置ける)</span>
+          </h3>
+          <div ref={aiHandRef} className={`hand ${isUnplaceTarget ? 'drop-active' : ''}`}>
+            {aiHandCards.map((c) => {
+              const ai = view.aiPlayers.find((a) => a.id === c.ownerId);
+              return (
+                <m.div
+                  key={c.id}
+                  layout="position"
+                  transition={LAYOUT_TRANSITION}
+                  className={`slot ${isPlaying ? 'draggable' : ''} ${c.id === movingId ? 'dragging' : ''}`}
+                  onPointerDown={(e) => startDrag(e, c.id, 'hand')}
+                >
+                  <Card card={c} ownerName={ownerLabel(c.ownerId)} isMine={false}>
+                    {!c.hint && ai && <div className="muted">{ai.hintState === 'failed' ? '作れませんでした' : '考え中…'}</div>}
+                  </Card>
+                  {isPlaying && (
+                    <button className="small" onClick={() => act('place', { cardId: c.id, toIndex: row.length })}>
+                      列の右端に置く
+                    </button>
+                  )}
+                  {isHost && ai?.hintState === 'failed' && (
+                    <button className="small" onClick={() => act('ai:regen', { id: ai.id })}>
+                      例えを作り直す
+                    </button>
+                  )}
+                </m.div>
+              );
+            })}
+            {aiHandCards.length === 0 && <p className="muted">AIの手札はありません</p>}
+          </div>
+        </section>
+      )}
+
+      <AiQa view={view} act={act} />
+
       {draggedCard && drag && (
         <div className="drag-ghost" style={{ left: drag.x - drag.offsetX, top: drag.y - drag.offsetY }}>
-          <Card card={draggedCard} ownerName={nameOf(draggedCard.ownerId)} isMine={draggedCard.ownerId === view.you} />
+          <Card card={draggedCard} ownerName={ownerLabel(draggedCard.ownerId)} isMine={draggedCard.ownerId === view.you} />
         </div>
       )}
     </div>

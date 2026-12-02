@@ -3,6 +3,7 @@ import { AnimatePresence, m, type Variants } from 'motion/react';
 import { LIMITS, type RoomView } from '../../shared/types';
 import type { Act } from './RoomScreen';
 import { SuggestForm, TopicSuggestions } from './TopicSuggestions';
+import { AiLobbyPanel } from './AiQa';
 import { DoorsSettingsForm, DoorsSummary, MODE_LABEL, ModeToggle, doorsStartBlocker, minPlayers } from './DoorsLobby';
 
 interface Props {
@@ -131,6 +132,7 @@ export function Lobby({ view, isHost, act }: Props) {
           ゲーム: <strong>{MODE_LABEL[view.mode]}</strong> / {isDoors ? '' : `1人 ${view.cardsPerPlayer} 枚 / `}
           {topicLabel}: {SOURCE_LABEL[view.topicSource]}
         </m.p>
+        <AiLobbyPanel view={view} isHost={false} act={act} />
         {isDoors && (
           <m.div variants={rowVariants}>
             <DoorsSummary view={view} />
@@ -241,6 +243,10 @@ export function Lobby({ view, isHost, act }: Props) {
           genreInput.current?.focus();
         }}
       />
+
+      <m.div variants={rowVariants}>
+        <AiLobbyPanel view={view} isHost act={act} />
+      </m.div>
 
       <m.div variants={rowVariants}>
         <m.button
