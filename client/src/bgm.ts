@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { RoomView } from '../../shared/types';
 import { isDoorsPhase } from '../../shared/types';
+import { isPerfectOrder } from '../../shared/itoOrder';
 
 export type BgmCategory = 'lobby' | 'ito' | 'doors' | 'win' | 'lose';
 export type BgmVolume = 'off' | 'low' | 'mid' | 'high';
@@ -12,12 +13,6 @@ const BGM_KEY = 'ito:bgm';
 const BGM_TRACKS = 3;
 const FADE_MS = 1500;
 const FADE_STEP_MS = 50;
-
-/** itoで全カードが昇順に並んだか */
-export function isPerfectOrder(view: RoomView): boolean {
-  const values = new Map(view.cards.map((c) => [c.id, c.value ?? 0]));
-  return view.order.every((id, i) => i === 0 || values.get(id)! > values.get(view.order[i - 1]!)!);
-}
 
 /** 画面の状態から曲の分類を決める。ルームの外 (null) はロビー扱い */
 export function bgmCategoryFor(view: RoomView | null): BgmCategory {
