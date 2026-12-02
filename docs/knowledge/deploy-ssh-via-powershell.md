@@ -34,6 +34,15 @@ updated: 2026-12-03
   powershell.exe -NoProfile -Command "ssh <deploy-host> 'base64 -d > ~/<dest>'" < <file>.b64
   ```
 
-- `UtilAcceptVsock`で落ちるときは、本番のコマンドそのものを`ls -t /run/WSL`の新しい順の各ソケット (`WSL_INTEROP=/run/WSL/<ソケット>`) で試し、出力に`UtilAcceptVsock`が出たら次のソケットへ進む。このエラーはpowershellが起動する前に出るので、リモートでは何も走っておらず、次のソケットで流し直しても二重には実行されない
-- ssh越しに`sh -c "..."`や`node -e "..."`を書かない (二重引用符が外側で崩れる)。複雑な処理はファイルにしてbase64で送り、`docker run --rm -v <送ったファイル>:/app/<名前>:ro <イメージ> node <名前>`で流す。公開用イメージにはsocket.io-clientが入っているので、ゲームの通し確認もこの形で流せる
+- `UtilAcceptVsock`で落ちるときは、コマンドを`ls -t /run/WSL`の新しい順の各ソケット (`WSL_INTEROP=/run/WSL/<ソケット>`) で試し、出力に`UtilAcceptVsock`が出たら次のソケットへ進む
+  - 読み取りだけのコマンドと、2回流しても結果が同じコマンドは、そのまま流し直してよい
+  - それ以外 (ブランチの作成、`scripts/deploy.sh`など) は、流し直す前にリモートの状態を読み取りのコマンドで確かめる。2026-12-03の観測では、このエラーで落ちた呼び出しではリモートで何も走っていなかった (1本目のソケットで落ちた`git switch -c live-main16`が、2本目で「既にある」と言われずに通った)。ただし途中で切れた場合と出力だけでは区別できない
+- ssh越しに`sh -c "..."`や`node -e "..."`を書かない (二重引用符が外側で崩れる)。複雑な処理は自分で書いたスクリプトのファイルにし、上のbase64の手順で送ってから、公開用イメージで流す。2026-12-03に公開版の通し確認で動いた形は次のとおり (公開用イメージは`WORKDIR`が`/app`で、socket.io-clientが本番の依存に入っている)
+
+  ```sh
+  docker run --rm --network host -v /home/<user>/<名前>.mjs:/app/<名前>.mjs:ro <公開用イメージ> node <名前>.mjs http://localhost:<公開ポート>
+  ```
+
+  - `-v`の左辺は絶対パスで書く (相対の名前だとnamed volumeとして扱われる)。コンテナはuid 1000 (`node`) で動くので、送ったファイルが他のユーザーから読める権限か確かめる (2026-12-03は、`base64 -d`で既定のumaskのまま作ったファイルが読めた)
+  - `--network host`は公開ポートへlocalhostで届かせるためで、確認のスクリプトを流すときだけ付ける。送ったファイルは使い終えたら消す
 - コンテナの環境変数を取り出す操作がhookに拒否されたときの扱いは、[deploy-trial-run-with-env](deploy-trial-run-with-env.md)を見る
