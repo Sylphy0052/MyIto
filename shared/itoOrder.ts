@@ -10,6 +10,8 @@ export function verdictAt(row: readonly { value: number | null }[], i: number): 
 
 /** itoで全カードが昇順に並んだか */
 export function isPerfectOrder(view: RoomView): boolean {
+  // 1枚も置かれずに時間切れになった列は、全問正解として扱わない
+  if (view.order.length === 0) return false;
   const values = new Map(view.cards.map((c) => [c.id, c.value ?? 0]));
   return view.order.every((id, i) => i === 0 || values.get(id)! > values.get(view.order[i - 1]!)!);
 }

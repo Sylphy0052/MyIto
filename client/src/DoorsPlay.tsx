@@ -169,9 +169,19 @@ function ProposalForm({ doors, isFinal, act }: { doors: DoorsView; isFinal: bool
   const isOverStock = !isFinal && activeCount > doors.limit - doors.used;
   const blocker = isFinal && doors.proposals.some((p) => ACTIVE.has(p.status) && p.isFinal) ? '最終解答は1件ずつ出せます' : '';
 
+  // 応答を待つ間の連打で同じ提案を2件出さない (承認者がいないとすぐGMへ届き、回数を2つ使う)
+  const isSendingRef = useRef(false);
+  const [isSending, setIsSending] = useState(false);
   const submit = async () => {
-    if (!text.trim() || blocker) return;
-    if (await act('doors:propose', { kind: sendKind, text })) setText('');
+    if (!text.trim() || blocker || isSendingRef.current) return;
+    isSendingRef.current = true;
+    setIsSending(true);
+    try {
+      if (await act('doors:propose', { kind: sendKind, text })) setText('');
+    } finally {
+      isSendingRef.current = false;
+      setIsSending(false);
+    }
   };
 
   return (
@@ -200,7 +210,7 @@ function ProposalForm({ doors, isFinal, act }: { doors: DoorsView; isFinal: bool
           maxLength={LIMITS.doorsProposal}
           onChange={(e) => setText(e.target.value)}
         />
-        <button className="primary" disabled={!text.trim() || !!blocker}>
+        <button className="primary" disabled={!text.trim() || !!blocker || isSending}>
           提案
         </button>
       </form>

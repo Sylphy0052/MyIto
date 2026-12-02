@@ -322,7 +322,11 @@ export class Room {
       existing.connected = true;
       existing.awaySince = null;
       if (name) existing.name = name;
-      if (!this.hostId) this.hostId = existing.id;
+      if (!this.hostId) {
+        this.hostId = existing.id;
+        // ホストを引き継いだ人の案は消す (reassignHostIfAway・leave と同じ)
+        this.dropSuggestions(existing.id);
+      }
       this.refreshDoors();
       return existing;
     }
@@ -700,9 +704,23 @@ export class Room {
     return this.mode === 'ito' && this.phase === 'playing' && this.round === round;
   }
 
-  backToLobby(playerId: string): void {
+  /**
+   * abort: true は進行中のラウンドの中止、false は結果画面などからの帰還。
+   * 確認ダイアログを開いている間にラウンドが終わる (または始まる) と意図と食い違うので、押した時点の想定と今の状況が違えば断る
+   */
+  backToLobby(playerId: string, abort?: unknown): void {
     this.requireHost(playerId);
-    if (this.phase === 'revealing') throw new GameError('めくり終わるまで待ってください');
+    // 未指定は従来どおり (状況を問わない)。それ以外の型を未指定として通すと、意図の食い違いを確かめずに進む
+    if (abort !== undefined && typeof abort !== 'boolean') throw new GameError('中止の指定が正しくありません');
+    if (this.phase === 'revealing') {
+      // 中止の確認中に時間切れでめくりが始まったときは、中止が断られたことを伝える
+      throw new GameError(
+        abort === true ? 'ラウンドはもう終わっています。めくり終わるまで待ってください' : 'めくり終わるまで待ってください',
+      );
+    }
+    const isRoundRunning = this.doors?.isRunning === true || (this.mode === 'ito' && this.phase === 'playing');
+    if (abort === true && !isRoundRunning) throw new GameError('ラウンドはもう終わっています。結果を確認してください');
+    if (abort === false && isRoundRunning) throw new GameError('ラウンドが進行中です');
     // 10の扉の途中なら、まず中止して答えとログを公開する。ロビーへは結果画面から戻る
     if (this.doors?.isRunning) {
       this.doors.abort('ホストが中止しました');

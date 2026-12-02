@@ -270,8 +270,19 @@ export function RoomScreen({ view, act, onLeave, connected }: Props) {
         )}
 
         {canRecover && (
-          <button className="small" onClick={() => act('lobby')}>
+          <button className="small" onClick={() => act('lobby', { abort: true })}>
             参加者が不在のためロビーに戻る
+          </button>
+        )}
+        {/* 置かない人がいると制限時間なしのラウンドはオープンできないので、ホストが中止できるようにする */}
+        {view.phase === 'playing' && isHost && !canRecover && (
+          <button
+            className="small"
+            onClick={() => {
+              if (window.confirm('ラウンドを中止してロビーに戻りますか? (カードはめくりません)')) void act('lobby', { abort: true });
+            }}
+          >
+            中止してロビーに戻る
           </button>
         )}
 
@@ -291,7 +302,7 @@ export function RoomScreen({ view, act, onLeave, connected }: Props) {
               {isPerfect ? '全部正しい順番でした!' : '答え合わせ完了'}
             </m.h2>
             {isHost ? (
-              <button className="primary" onClick={() => act('lobby')}>
+              <button className="primary" onClick={() => act('lobby', { abort: false })}>
                 次のラウンドへ (ロビーに戻る)
               </button>
             ) : (

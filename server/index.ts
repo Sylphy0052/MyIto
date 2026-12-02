@@ -757,7 +757,7 @@ io.on('connection', (socket: GameSocket) => {
   );
   socket.on(
     'lobby',
-    withRoom(socket, (room, pid) => room.backToLobby(pid)),
+    withRoom(socket, (room, pid, p) => room.backToLobby(pid, p.abort)),
   );
 
   // ---- itoのAI参加者 ----

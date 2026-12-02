@@ -40,7 +40,7 @@ export function Doors({ view, isHost, act }: Props) {
 
   // 途中で止めるときは、答えとログを公開することを確かめてから
   const abort = () => {
-    if (window.confirm('ラウンドを中止して、答えとログを全員に公開しますか?')) void act('lobby');
+    if (window.confirm('ラウンドを中止して、答えとログを全員に公開しますか?')) void act('lobby', { abort: true });
   };
 
   return (
