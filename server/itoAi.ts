@@ -636,12 +636,20 @@ export async function generateHints(
   let retryNote = '';
   for (let attempt = 0; attempt < HINT_ATTEMPTS && missing.length > 0; attempt++) {
     const decided = [...done, ...accepted];
-    const message = await call(
-      roomCode,
-      hintTemplate(persona, missing, decided, retryNote),
-      { topic, ...(decided.length > 0 ? { decided: decided.map(({ hint, reason }) => ({ hint, reason })) } : {}) },
-      roundSignal,
-    );
+    let message: Awaited<ReturnType<typeof call>>;
+    try {
+      message = await call(
+        roomCode,
+        hintTemplate(persona, missing, decided, retryNote),
+        { topic, ...(decided.length > 0 ? { decided: decided.map(({ hint, reason }) => ({ hint, reason })) } : {}) },
+        roundSignal,
+      );
+    } catch (e) {
+      // 作り直しの呼出だけが失敗したら、前の呼出で通った例えは捨てずに返す。1回目の失敗とラウンドの中断は呼出側へ伝える
+      if (attempt === 0 || roundSignal.aborted || accepted.length === 0) throw e;
+      console.error('ito AI hint retry failed:', e instanceof Error ? e.message : String(e));
+      break;
+    }
     const parsed = parseObject(message);
     const items = Array.isArray(parsed?.cards) ? parsed.cards : [];
     const values = [...need, ...done].map((c) => c.value);

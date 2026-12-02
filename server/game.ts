@@ -322,7 +322,11 @@ export class Room {
       existing.connected = true;
       existing.awaySince = null;
       if (name) existing.name = name;
-      if (!this.hostId) this.hostId = existing.id;
+      if (!this.hostId) {
+        this.hostId = existing.id;
+        // ホストを引き継いだ人の案は消す (reassignHostIfAway・leave と同じ)
+        this.dropSuggestions(existing.id);
+      }
       this.refreshDoors();
       return existing;
     }
