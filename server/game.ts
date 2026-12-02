@@ -18,6 +18,7 @@ import { randomTopic } from './topics';
 import { DoorsEngine, type DoorsRound, type Seat } from './doors';
 import { GameError } from './errors';
 import { DOORS_MODEL, isAskConfigured } from './ai';
+import { ItoAiTable, type DoneHint, type HintCard } from './itoAi';
 
 /** AI GMが同じルームで使った答えを覚えておく数。次の答えを決めるときに避けさせる */
 const AI_ANSWER_MEMORY = 30;
@@ -41,6 +42,16 @@ export interface Player {
   name: string;
   connected: boolean;
   awaySince: number | null;
+  /**
+   * itoのAIの参加者か。AIはソケットを持たず常に接続中として扱い、ホストにならない。
+   * token は推測できない値にして配らない (席を乗っ取られないように)
+   */
+  isAi: boolean;
+}
+
+/** 人で、かつ接続中か。ホストの移譲・空きルームの判定・GMの候補は、AIを数えない */
+function isPresentHuman(p: Player): boolean {
+  return p.connected && !p.isAi;
 }
 
 interface Card {
@@ -223,6 +234,8 @@ export class Room {
   lastActionAt = Date.now();
   /** 時間切れの処理が済んだあとの配信 (server/index.ts が入れる) */
   onDoorsTimeUp: (() => void) | null = null;
+  /** itoのAI参加者の記録と、ASK APIを呼ぶ順番待ち。呼出は server/index.ts が流す */
+  readonly itoAi = new ItoAiTable();
 
   constructor(code: string) {
     this.code = code;
@@ -268,7 +281,7 @@ export class Room {
     // 全員不在で手札の席が満室を占める場合は、復旧する観戦者を1人だけ受け入れる
     const recoverySeat = this.phase === 'playing' && !this.hasConnected() && this.players.length === LIMITS.maxPlayers;
     if (this.players.length >= LIMITS.maxPlayers && !recoverySeat) throw new GameError('ルームが満員です');
-    const player: Player = { id: randomUUID(), token: randomUUID(), name, connected: true, awaySince: null };
+    const player: Player = { id: randomUUID(), token: randomUUID(), name, connected: true, awaySince: null, isAi: false };
     this.players.push(player);
     if (!this.hostId || !this.players.some((p) => p.id === this.hostId)) this.hostId = player.id;
     // 途中参加者は回答者に入る
@@ -331,7 +344,7 @@ export class Room {
   reassignHostIfAway(now = Date.now()): boolean {
     const host = this.players.find((p) => p.id === this.hostId);
     if (host && (host.connected || now - (host.awaySince ?? now) < HOST_GRACE_MS)) return false;
-    const next = this.players.find((p) => p.connected);
+    const next = this.players.find(isPresentHuman);
     if (!next) return false;
     this.hostId = next.id;
     this.dropSuggestions(next.id);
@@ -348,7 +361,7 @@ export class Room {
       this.dropSuggestions(playerId);
     }
     if (playerId === this.hostId) {
-      const next = this.players.find((p) => p.connected && p.id !== playerId);
+      const next = this.players.find((p) => isPresentHuman(p) && p.id !== playerId);
       if (next) {
         this.hostId = next.id;
         this.dropSuggestions(next.id);
@@ -360,8 +373,9 @@ export class Room {
     this.refreshDoors();
   }
 
+  /** 接続中の人がいるか。AIは数えない (AIだけ残ったルームを消せるように) */
   hasConnected(): boolean {
-    return this.players.some((p) => p.connected);
+    return this.players.some(isPresentHuman);
   }
 
   private requireHost(playerId: string): void {
@@ -445,6 +459,8 @@ export class Room {
     const next = this.engines[mode];
     if (next === this.engine) return;
     this.useEngine(next);
+    // 10の扉は承認者を接続中の席から数えるので、常に接続中のAIが残ると進行が止まる。AIはitoでだけ参加する
+    if (mode !== 'ito') this.removeAllAi();
     this.topicCandidates = [];
     this.topicSuggestions = [];
     this.topic = next.randomTopic();
@@ -461,7 +477,7 @@ export class Room {
       if (!isAskConfigured()) throw new GameError('ASK APIの設定が無いため、AIはGMを務められません');
       next.gmPick = 'ai';
     }
-    if (typeof p.gmId === 'string' && (p.gmId === '' || this.players.some((x) => x.id === p.gmId))) next.gmId = p.gmId;
+    if (typeof p.gmId === 'string' && (p.gmId === '' || this.players.some((x) => x.id === p.gmId && !x.isAi))) next.gmId = p.gmId;
     if (isIndex(p.questions, LIMITS.doorsMaxQuestions) && p.questions >= 1) next.questions = p.questions;
     if (isIndex(p.maxLies, LIMITS.doorsMaxLies)) next.maxLies = p.maxLies;
     if (typeof p.timeLimitMin === 'number' && DOORS_TIME_LIMITS.includes(p.timeLimitMin)) next.timeLimitMin = p.timeLimitMin;
@@ -478,7 +494,7 @@ export class Room {
 
   /** ランダムのGMの抽選対象。3人以上なら、直前のGMを外す */
   private randomGmPool(): Player[] {
-    const seated = this.players.filter((p) => p.connected);
+    const seated = this.players.filter(isPresentHuman);
     return seated.length >= 3 ? seated.filter((p) => p.id !== this.lastGmId) : seated;
   }
 
@@ -536,6 +552,87 @@ export class Room {
     this.topicSuggestions = [];
     this.lastSuggestAt.clear();
     this.engine.start(seated);
+    if (this.mode === 'ito') this.itoAi.beginRound(this.aiHands());
+  }
+
+  /** AIごとの手札 (数字はサーバだけが持つ) */
+  private aiHands(): Map<string, HintCard[]> {
+    const hands = new Map<string, HintCard[]>();
+    for (const c of this.cards) {
+      if (!this.itoAi.has(c.ownerId)) continue;
+      hands.set(c.ownerId, [...(hands.get(c.ownerId) ?? []), { cardId: c.id, value: c.value }]);
+    }
+    return hands;
+  }
+
+  // ---- itoのAI参加者 ----
+
+  addAi(playerId: string): void {
+    this.requireHost(playerId);
+    if (this.phase !== 'lobby') throw new GameError('待合室でだけ足せます');
+    if (this.mode !== 'ito') throw new GameError('AIはitoでだけ参加できます');
+    if (!isAskConfigured()) throw new GameError('ASK APIの設定が無いため、AIは参加できません');
+    if (this.itoAi.size >= LIMITS.maxAiPlayers) throw new GameError(`AIは${LIMITS.maxAiPlayers}人までです`);
+    if (this.players.length >= LIMITS.maxPlayers) this.pruneAway();
+    if (this.players.length >= LIMITS.maxPlayers) throw new GameError('ルームが満員です');
+    const persona = this.itoAi.pickPersona();
+    const ai: Player = { id: randomUUID(), token: randomUUID(), name: persona.name, connected: true, awaySince: null, isAi: true };
+    this.players.push(ai);
+    this.itoAi.add(ai.id, persona);
+  }
+
+  removeAi(playerId: string, aiId: unknown): void {
+    this.requireHost(playerId);
+    if (this.phase !== 'lobby') throw new GameError('待合室でだけ外せます');
+    if (typeof aiId !== 'string' || !this.itoAi.has(aiId)) throw new GameError('AIが見つかりません');
+    this.players = this.players.filter((p) => p.id !== aiId);
+    this.itoAi.remove(aiId);
+  }
+
+  private removeAllAi(): void {
+    this.players = this.players.filter((p) => !p.isAi);
+    this.itoAi.removeAll();
+  }
+
+  /** 人がAIへ質問する。並べている間だけ */
+  askAi(playerId: string, aiId: unknown, question: string, now = Date.now()): void {
+    if (this.phase !== 'playing') throw new GameError('質問できるのは、カードを並べている間だけです');
+    const asker = this.players.find((p) => p.id === playerId);
+    if (!asker || asker.isAi) throw new GameError('質問できません');
+    if (typeof aiId !== 'string') throw new GameError('AIが見つかりません');
+    this.itoAi.ask(asker.id, asker.name, aiId, question, now);
+  }
+
+  /** 例えを作れなかったAIに、ホストが作り直させる */
+  regenAiHints(playerId: string, aiId: unknown): void {
+    this.requireHost(playerId);
+    if (this.phase !== 'playing') throw new GameError('カードを並べている間だけ作り直せます');
+    if (typeof aiId !== 'string') throw new GameError('AIが見つかりません');
+    this.itoAi.regen(aiId);
+  }
+
+  /**
+   * AIが作った例えをカードへ写す。round が今のラウンドと違えば (待合室へ戻った後に届いた古い応答) 捨てる。
+   * 例えのあるカードは書き換えない
+   */
+  applyAiHints(aiId: string, round: number, hints: readonly DoneHint[]): void {
+    if (!this.isCurrentItoRound(round)) return;
+    for (const h of this.itoAi.applyHints(aiId, hints)) {
+      const card = this.cards.find((c) => c.id === h.cardId && c.ownerId === aiId);
+      if (card && !card.hint) card.hint = h.hint;
+    }
+  }
+
+  failAiHints(aiId: string, round: number): void {
+    if (this.isCurrentItoRound(round)) this.itoAi.failHints(aiId);
+  }
+
+  applyAiReply(aiId: string, round: number, qaId: string, reply: string, ok: boolean): void {
+    if (this.isCurrentItoRound(round)) this.itoAi.applyReply(aiId, qaId, reply, ok ? 'answered' : 'failed');
+  }
+
+  private isCurrentItoRound(round: number): boolean {
+    return this.mode === 'ito' && this.phase !== 'lobby' && this.round === round;
   }
 
   backToLobby(playerId: string): void {
@@ -554,6 +651,7 @@ export class Room {
     this.order = [];
     this.revealed = 0;
     this.notice = '';
+    this.itoAi.clearRound();
   }
 
   /** AI GMが決めた答えを確定し、次のラウンドで避けられるよう覚える */
@@ -581,25 +679,32 @@ export class Room {
     return card;
   }
 
+  /** 列へ置く・戻すことのできるカード。自分のカードか、AIのカード (AIは自分で並べないので、人なら誰でも並べられる) */
+  private placeableCard(playerId: string, cardId: unknown): Card {
+    const card = this.cards.find((c) => c.id === cardId);
+    if (card && (card.ownerId === playerId || this.itoAi.has(card.ownerId))) return card;
+    throw new GameError('自分かAIのカードだけ動かせます');
+  }
+
   setHint(playerId: string, cardId: unknown, hint: string): void {
     if (this.phase !== 'playing') throw new GameError('めくり始める前だけ書き込めます');
     this.ownCard(playerId, cardId).hint = hint;
   }
 
-  /** 自分の手札を列の toIndex の位置に置く */
+  /** 自分かAIの手札を列の toIndex の位置に置く */
   place(playerId: string, cardId: unknown, toIndex: unknown): void {
     if (this.phase !== 'playing') throw new GameError('いまは置けません');
-    const card = this.ownCard(playerId, cardId);
+    const card = this.placeableCard(playerId, cardId);
     if (card.state !== 'hand') throw new GameError('そのカードは置いてあります');
     if (!isIndex(toIndex, this.order.length)) throw new GameError('置けない位置です');
     card.state = 'placed';
     this.order = [...this.order.slice(0, toIndex), card.id, ...this.order.slice(toIndex)];
   }
 
-  /** 列に置いた自分のカードを手札へ戻す */
+  /** 列に置いた自分かAIのカードを手札へ戻す */
   unplace(playerId: string, cardId: unknown): void {
     if (this.phase !== 'playing') throw new GameError('いまは戻せません');
-    const card = this.ownCard(playerId, cardId);
+    const card = this.placeableCard(playerId, cardId);
     if (card.state !== 'placed') throw new GameError('そのカードは手札にあります');
     card.state = 'hand';
     this.order = this.order.filter((id) => id !== card.id);
@@ -619,6 +724,7 @@ export class Room {
   open(playerId: string, intervalMs: number, onStep: () => void): void {
     this.requireHost(playerId);
     if (this.phase !== 'playing') throw new GameError('いまはオープンできません');
+    if (this.itoAi.isGeneratingHints()) throw new GameError('AIが例えを考えています。少し待ってください');
     if (!isReadyToOpen(this.cards, this.players)) throw new GameError('全員のカードが置かれてからオープンしてください');
     // 切断中の人の手札は答え合わせから外す。置ける本人がいないと進行が止まるため
     const absent = this.players.filter((p) => !p.connected && this.cards.some((c) => c.ownerId === p.id && c.state === 'hand'));
@@ -660,7 +766,9 @@ export class Room {
       nextGmId: this.nextGmId,
       notice: this.notice,
       round: this.round,
-      players: this.players.map((p) => ({ id: p.id, name: p.name, connected: p.connected })),
+      players: this.players.map((p) => ({ id: p.id, name: p.name, connected: p.connected, isAi: p.isAi })),
+      aiPlayers: this.itoAi.views(),
+      aiQa: this.itoAi.qaViews(),
       cards: this.cards.map((c) => ({
         id: c.id,
         ownerId: c.ownerId,
