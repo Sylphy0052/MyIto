@@ -646,6 +646,7 @@ io.on('connection', (socket: GameSocket) => {
     if (!isSeatHolder && !hasKey) {
       const blockedSec = joinBlockedSec(limitKey, now);
       if (blockedSec > 0) {
+        gameLog('room:join', code || undefined, { ok: false, error: 'blocked', blockedSec });
         return ack({
           ok: false,
           error: `ルームコードの入力が多すぎます。${blockedSec}秒ほど待ってください`,
@@ -656,6 +657,7 @@ io.on('connection', (socket: GameSocket) => {
     }
     if (!room) {
       recordJoinFailure(limitKey, code, now);
+      gameLog('room:join', code || undefined, { ok: false, error: 'ルームが見つかりません' });
       return ack({ ok: false, error: 'ルームが見つかりません' });
     }
     enter(socket, room, cleanText(p?.name, LIMITS.name), p?.token, ack, p?.manual === true);

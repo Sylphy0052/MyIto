@@ -8,15 +8,17 @@ updated: 2026-12-02
 
 ## 何が残るか
 
-環境変数`GAME_LOG_DIR`が空でないとき、サーバが`game-YYYY-MM-DD.jsonl` (日付はJST) へ1行1イベントで追記する。空なら何も書かない。`compose.yaml`は`GAME_LOG_DIR=/app/logs`を既定にし、named volume `gamelog`を`/app/logs`へ載せる。
+環境変数`GAME_LOG_DIR`が空でないとき、サーバが`game-YYYY-MM-DD.jsonl` (日付はJST) へ1行1イベントで追記する。空なら何も書かない。`compose.yaml`は`GAME_LOG_DIR`が未設定のとき`/app/logs`を既定にし (空文字を渡すと記録しない)、named volume `gamelog`を`/app/logs`へ載せる。
 
 - 共通項目: `t` (ISO時刻)、`room` (ルームコード)、`ev` (イベント名)。操作した人がいれば`pid`・`name`
 - 出入り: `room:create` `room:join` `room:leave` `room:disconnect` `room:host` `room:close`、`server:shutdown`
 - 操作: socketのイベント名そのまま (`hint` `place` `doors:propose` など)。`payload`と`ok` (失敗なら`error`)
 - 節目: `ito:start` `ito:result` `doors:begin` `doors:end`
-- AI: `ai:call` (`kind`、`ms`、`ok`、`userInput`、`response`。system promptは残さない)、`ai:limited`
+- AI: `ai:call` (`kind`、`model`、`ms`、`ok`、`userInput`、`response`、`truncated`。system promptは残さない)、`ai:limited`
 - 残さないもの: join の`token`・`key`、接続元アドレス
-- プレイヤー名と書いた文章は、そのまま入る。repoやGitHubへ載せない
+- プレイヤー名と書いた文章は、そのまま入る。repoやGitHubへ載せない。ファイルは所有者だけが読める (0600)
+- 1つの文字列は4000字で切り、1日分のファイルが256MBを超えたらその日は書かない (警告が出る)
+- 生で`cat`しない (文章の制御文字が端末に出る)。`jq`で読む
 
 ## 取り出す
 

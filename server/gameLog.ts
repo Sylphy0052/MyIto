@@ -1,4 +1,4 @@
-import { appendFileSync, mkdirSync } from 'node:fs';
+import { appendFileSync, mkdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
 /**
@@ -8,11 +8,32 @@ import { join } from 'node:path';
 
 const WARN_INTERVAL_MS = 60_000;
 const JST_OFFSET_MS = 9 * 60 * 60 * 1000;
+/** 1つの文字列の長さの上限。クライアントが送る任意の長文で1行が膨らまないように切る */
+const MAX_STRING_CHARS = 4_000;
+/** 1日分のファイルの大きさの上限。超えたらその日は書かない (荒らしでディスクを埋められないように) */
+const MAX_FILE_BYTES = 256 * 1024 * 1024;
 
 export type LogFields = Record<string, unknown>;
 
 let lastWarnAt = 0;
 let preparedDir: string | null = null;
+/** 書き込み中のファイルと、その大きさ (バイト) */
+let currentFile = '';
+let currentBytes = 0;
+
+function clipLong(_key: string, value: unknown): unknown {
+  return typeof value === 'string' && value.length > MAX_STRING_CHARS
+    ? `${value.slice(0, MAX_STRING_CHARS)}…(省略 ${value.length - MAX_STRING_CHARS}字)`
+    : value;
+}
+
+function sizeOf(file: string): number {
+  try {
+    return statSync(file).size;
+  } catch {
+    return 0;
+  }
+}
 
 /** 記録先。呼出のたびに読む (loadEnv より先に import されても取り違えない) */
 function logDir(): string {
@@ -50,8 +71,19 @@ export function gameLog(ev: string, room: string | undefined, fields: LogFields 
     }
     // t, room, ev を行の先頭に並べ、fields に同名の項目があっても共通項目を優先する
     const head = { t: new Date(now).toISOString(), room, ev };
-    const line = `${JSON.stringify(Object.assign({ ...head }, fields, head))}\n`;
-    appendFileSync(join(dir, `game-${jstDate(now)}.jsonl`), line);
+    const line = `${JSON.stringify(Object.assign({ ...head }, fields, head), clipLong)}\n`;
+    const file = join(dir, `game-${jstDate(now)}.jsonl`);
+    if (file !== currentFile) {
+      currentFile = file;
+      currentBytes = sizeOf(file);
+    }
+    if (currentBytes + line.length > MAX_FILE_BYTES) {
+      warn(new Error(`1日分の上限 (${MAX_FILE_BYTES}バイト) に達したので、この日は書きません`));
+      return;
+    }
+    // プレイヤー名と文章が入るので、所有者だけが読めるようにする
+    appendFileSync(file, line, { mode: 0o600 });
+    currentBytes += line.length;
   } catch (e) {
     preparedDir = null;
     warn(e);

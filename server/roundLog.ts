@@ -120,16 +120,30 @@ function doorsSnapshot(room: Room, round: DoorsRound, t: Track) {
 /** 進行中のラウンドの中身 (部屋の破棄とサーバ終了で添える)。ラウンドが無ければ null */
 export function roundSnapshot(room: Room): Record<string, unknown> | null {
   if (!isGameLogEnabled()) return null;
-  const t = trackOf(room);
-  if (ITO_PHASES.includes(room.phase)) return { mode: 'ito', phase: room.phase, ...itoOutcome(itoSnapshot(room, t)) };
-  const round = room.doors;
-  if (round?.isRunning) return { mode: 'doors', ...doorsSnapshot(room, round, t) };
+  // 記録のために部屋の破棄や終了の手順を止めない
+  try {
+    const t = trackOf(room);
+    if (ITO_PHASES.includes(room.phase)) return { mode: 'ito', phase: room.phase, ...itoOutcome(itoSnapshot(room, t)) };
+    const round = room.doors;
+    if (round?.isRunning) return { mode: 'doors', ...doorsSnapshot(room, round, t) };
+  } catch (e) {
+    console.error('[gameLog] ラウンドの中身を取れませんでした:', e instanceof Error ? e.message : String(e));
+  }
   return null;
 }
 
 /** broadcast の中から呼ぶ。phase と hostId の変化を見て、節目を書く */
 export function logRoomChange(room: Room): void {
   if (!isGameLogEnabled()) return;
+  // 記録のために状態の配信を止めない。投げたら警告だけ出して続ける
+  try {
+    logRoomChangeUnsafe(room);
+  } catch (e) {
+    console.error('[gameLog] 節目を記録できませんでした:', e instanceof Error ? e.message : String(e));
+  }
+}
+
+function logRoomChangeUnsafe(room: Room): void {
   const t = trackOf(room);
   const prev = t.phase;
   const cur = room.phase;
