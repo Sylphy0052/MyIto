@@ -225,6 +225,12 @@ export function Board({ view, isHost, nameOf, act, onHint, isDealing }: Props) {
               <button className="small" disabled={i === row.length - 1} onClick={() => moveBy(c.id, i + 1)}>
                 ▶
               </button>
+              {/* AIのカードは手札欄に「手札へ戻す」が出ないので、列の側に戻すボタンを置く (ドラッグできない端末向け) */}
+              {aiIds.has(c.ownerId) && (
+                <button className="small" onClick={() => act('unplace', { cardId: c.id })}>
+                  AIの手札へ
+                </button>
+              )}
             </div>
           )}
         </m.div>
