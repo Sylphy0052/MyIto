@@ -216,6 +216,11 @@ export class Room {
   order: string[] = [];
   revealed = 0;
   lastActiveAt = Date.now();
+  /**
+   * 人が最後に操作した時刻。lastActiveAt はタイマーや切断の配信でも進むので、放置の判定にはこちらを使う。
+   * 更新は server/index.ts が入室と操作のイベントで行う
+   */
+  lastActionAt = Date.now();
   /** 時間切れの処理が済んだあとの配信 (server/index.ts が入れる) */
   onDoorsTimeUp: (() => void) | null = null;
 

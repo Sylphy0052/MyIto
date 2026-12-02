@@ -29,6 +29,9 @@ const ROOM_IDLE_MS = 60 * 60_000;
 // 一度もロビーを出ずに無人になったルームは早く片付ける (作成の連打で枠を埋められないようにする)
 const UNPLAYED_ROOM_IDLE_MS = 3 * 60_000;
 const SWEEP_INTERVAL_MS = 60_000;
+// 人の操作がこの時間無い部屋は、接続中の人がいても全員の接続を切る (開いたまま放置したタブが枠を使い続けないように)。
+// 部屋は消さず、切断後は上の ROOM_IDLE_MS / UNPLAYED_ROOM_IDLE_MS で片付ける。環境変数はテストで短くするためのもの
+const ROOM_ACTION_IDLE_MS = Number(process.env.ROOM_ACTION_IDLE_MS) > 0 ? Number(process.env.ROOM_ACTION_IDLE_MS) : 30 * 60_000;
 // 接続元アドレスごとのルーム作成の上限。直近 CREATE_WINDOW_MS に CREATE_MAX_PER_WINDOW 回まで。
 // 同じ回線 (会社・会議室) から数部屋を一度に作る使い方は止めず、連打だけを断る。
 // 接続ごとに数えると、つなぎ直すだけで逃れられる
@@ -237,6 +240,18 @@ function broadcast(room: Room): void {
   }
 }
 
+/**
+ * 放置された部屋の全員へ告知を送り、届く間を空けてから接続を切る。
+ * disconnect(true) (io server disconnect) で切るので、クライアントは自動再接続しない。戻るときは画面の再接続ボタンから
+ */
+function closeIdleRoom(room: Room): void {
+  const sockets = [...roomSockets(room.code)];
+  for (const s of sockets) s.emit('idle-close', { idleMin: Math.round(ROOM_ACTION_IDLE_MS / 60_000) });
+  setTimeout(() => {
+    for (const s of sockets) if (s.connected) s.disconnect(true);
+  }, SHUTDOWN_NOTICE_MS);
+}
+
 /** Socket.IOのroom (socket.join) に入っているソケットだけを返す。全接続は走査しない */
 function* roomSockets(code: string): Generator<GameSocket> {
   const ids = io.sockets.adapter.rooms.get(code);
@@ -378,6 +393,7 @@ function withRoom(socket: GameSocket, fn: (room: Room, playerId: string, payload
     const { code, playerId } = socket.data;
     const room = code ? rooms.get(code) : undefined;
     if (!room || !playerId) return ack({ ok: false, error: 'ルームに入っていません' });
+    room.lastActionAt = Date.now();
     try {
       fn(room, playerId, payload);
       broadcast(room);
@@ -416,7 +432,10 @@ function watchGm(room: Room, playerId: string): void {
 
 function enter(socket: GameSocket, room: Room, name: string, token: unknown, ack: Ack): void {
   try {
+    // token で同じ席へ入り直すのは自動再接続でも起きるので、人の操作に数えない (放置したタブが瞬断のたびに延命しないように)
+    const isRejoin = typeof token === 'string' && room.players.some((p) => p.token === token);
     const player = room.join(name, typeof token === 'string' ? token : undefined);
+    if (!isRejoin) room.lastActionAt = Date.now();
     if (socket.data.code !== room.code || socket.data.playerId !== player.id) detach(socket);
     socket.data.code = room.code;
     socket.data.playerId = player.id;
@@ -719,6 +738,8 @@ setInterval(() => {
       playedRooms.delete(code);
       roomCreators.delete(code);
       releaseRoomAiSlots(code);
+    } else if (room.hasConnected() && now - room.lastActionAt >= ROOM_ACTION_IDLE_MS) {
+      closeIdleRoom(room);
     }
   }
   for (const [key, ats] of recentCreates) {

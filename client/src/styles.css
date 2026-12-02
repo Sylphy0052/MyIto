@@ -173,6 +173,10 @@ textarea::placeholder {
   margin-bottom: var(--sp-2);
 }
 
+.idle-notice button {
+  margin-left: var(--sp-3);
+}
+
 .toast {
   position: fixed;
   top: var(--sp-3);

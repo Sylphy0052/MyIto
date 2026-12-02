@@ -234,6 +234,11 @@ export interface ShutdownNotice {
   reason: 'restart';
 }
 
+/** 放置された部屋の接続を切る直前に、その部屋の全員へ送る `idle-close` イベントの内容 */
+export interface IdleCloseNotice {
+  idleMin: number;
+}
+
 /**
  * オープンできるか。接続中の人のカードが全部列に置かれ、列が空でないこと。
  * 切断中の人の手札は待たない (本人しか置けず、進行が止まるため)
@@ -296,6 +301,8 @@ export type ClientToServerEvents = {
 export interface ServerToClientEvents {
   state: (view: RoomView) => void;
   shutdown: (notice: ShutdownNotice) => void;
+  /** 部屋で人の操作が idleMin 分無かったので、まもなくサーバから切断する (自動再接続しない) */
+  'idle-close': (notice: IdleCloseNotice) => void;
   /** 同じ席へtoken付きで別のソケットが入ったときの生存確認。受けたらすぐackを返す */
   'seat:probe': (ack: () => void) => void;
 }

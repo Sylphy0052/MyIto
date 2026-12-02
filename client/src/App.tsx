@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { ClientEventName, ClientEventPayloads, RoomView, ShutdownNotice } from '../../shared/types';
+import type { ClientEventName, ClientEventPayloads, IdleCloseNotice, RoomView, ShutdownNotice } from '../../shared/types';
 import { AnimatePresence, m, useIsPresent, type HTMLMotionProps } from 'motion/react';
 import { clearSession, loadSession, saveSession, send, socket } from './socket';
 import { Entry } from './Entry';
@@ -53,6 +53,8 @@ export function App() {
   const [connected, setConnected] = useState(socket.connected);
   // サーバの終了告知を受けたか。再接続しても消さず、次に入室したときに消す
   const [shutdownNotified, setShutdownNotified] = useState(false);
+  // 放置でサーバに切られたときの告知。自動再接続しないので再接続ボタンを出す。接続し直したら消す
+  const [idleClosed, setIdleClosed] = useState<IdleCloseNotice | null>(null);
   const errorTimer = useRef<number | undefined>(undefined);
   const [bgmVolume, setBgmVolume] = useBgmVolume();
   useBgm(bgmCategoryFor(view), bgmVolume);
@@ -70,6 +72,7 @@ export function App() {
     let retryTimer: number | undefined;
     const rejoin = async () => {
       setConnected(true);
+      setIdleClosed(null);
       window.clearTimeout(retryTimer);
       const s = loadSession();
       if (!s) return;
@@ -87,12 +90,14 @@ export function App() {
     };
     const onDisconnect = () => setConnected(false);
     const onShutdown = (_notice: ShutdownNotice) => setShutdownNotified(true);
+    const onIdleClose = (notice: IdleCloseNotice) => setIdleClosed(notice);
     // 同じ席へ別のソケットが入ったときの生存確認。すぐ応答して、サーバに閉じられないようにする
     const onSeatProbe = (ack: () => void) => ack();
     socket.on('connect', rejoin);
     socket.on('disconnect', onDisconnect);
     socket.on('state', setView);
     socket.on('shutdown', onShutdown);
+    socket.on('idle-close', onIdleClose);
     socket.on('seat:probe', onSeatProbe);
     if (socket.connected) void rejoin();
     return () => {
@@ -102,6 +107,7 @@ export function App() {
       socket.off('disconnect', onDisconnect);
       socket.off('state', setView);
       socket.off('shutdown', onShutdown);
+      socket.off('idle-close', onIdleClose);
       socket.off('seat:probe', onSeatProbe);
     };
   }, [showError]);
@@ -142,13 +148,21 @@ export function App() {
           ))}
         </select>
       </label>
+      {idleClosed && (
+        <div className="shutdown-notice idle-notice" role="alert">
+          {idleClosed.idleMin}分のあいだ操作が無かったため、接続を切りました。
+          <button className="small" onClick={() => socket.connect()}>
+            再接続
+          </button>
+        </div>
+      )}
       {shutdownNotified && (
         <div className="shutdown-notice" role="alert">
           サーバが再起動します。まもなく切断され、ルームは消えます。数分後にもう一度入室してください。
         </div>
       )}
       <AnimatePresence>
-        {!connected && (
+        {!connected && !idleClosed && (
           <m.div
             key="banner"
             className="banner"
