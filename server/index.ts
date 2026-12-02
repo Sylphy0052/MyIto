@@ -386,8 +386,11 @@ async function runItoAiJob(room: Room, round: number, job: ItoAiJob): Promise<vo
     return;
   }
   // 人が書いた例え (ほかの参加者のもの) は公開情報なので渡す。ほかのAIの数字・理由は渡さない
-  const names = new Map(room.players.map((p) => [p.id, p.name]));
-  const hints = room.cards.filter((c) => c.ownerId !== job.aiId && c.hint).map((c) => ({ name: names.get(c.ownerId) ?? '', hint: c.hint }));
+  const nameById = new Map(room.players.map((p) => [p.id, p.name]));
+  // 途中で退室した参加者の例えも残るので、名前が引けなければ空文字にする
+  const publicHints = room.cards
+    .filter((c) => c.ownerId !== job.aiId && c.hint)
+    .map((c) => ({ name: nameById.get(c.ownerId) ?? '', hint: c.hint }));
   try {
     const reply = await generateReply(
       room.code,
@@ -395,7 +398,7 @@ async function runItoAiJob(room: Room, round: number, job: ItoAiJob): Promise<vo
       job.cards,
       {
         topic: room.topic,
-        hints,
+        hints: publicHints,
         history: job.history,
         question: job.question,
       },
@@ -742,7 +745,7 @@ io.on('connection', (socket: GameSocket) => {
   );
   socket.on(
     'ai:remove',
-    withRoom(socket, (room, pid, p) => room.removeAi(pid, p.id)),
+    withRoom(socket, (room, pid, p) => room.removeAi(pid, p.aiId)),
   );
   socket.on(
     'ai:ask',
@@ -750,7 +753,7 @@ io.on('connection', (socket: GameSocket) => {
   );
   socket.on(
     'ai:regen',
-    withRoom(socket, (room, pid, p) => room.regenAiHints(pid, p.id)),
+    withRoom(socket, (room, pid, p) => room.regenAiHints(pid, p.aiId)),
   );
 
   // ---- 10の扉 ----

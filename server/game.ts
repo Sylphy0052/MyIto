@@ -600,6 +600,8 @@ export class Room {
     if (this.mode === 'ito') this.itoAi.beginRound(this.aiHands());
   }
 
+  // ---- itoのAI参加者 ----
+
   /** AIごとの手札 (数字はサーバだけが持つ) */
   private aiHands(): Map<string, HintCard[]> {
     const hands = new Map<string, HintCard[]>();
@@ -609,8 +611,6 @@ export class Room {
     }
     return hands;
   }
-
-  // ---- itoのAI参加者 ----
 
   addAi(playerId: string): void {
     this.requireHost(playerId);
@@ -659,6 +659,7 @@ export class Room {
   /**
    * AIが作った例えをカードへ写す。round が今のラウンドと違えば (待合室へ戻った後に届いた古い応答) 捨てる。
    * 例えのあるカードは書き換えない
+   * @param round AIへ依頼したときのラウンド番号
    */
   applyAiHints(aiId: string, round: number, hints: readonly DoneHint[]): void {
     if (!this.isCurrentItoRound(round)) return;
@@ -668,10 +669,12 @@ export class Room {
     }
   }
 
+  /** @param round AIへ依頼したときのラウンド番号 */
   failAiHints(aiId: string, round: number): void {
     if (this.isCurrentItoRound(round)) this.itoAi.failHints(aiId);
   }
 
+  /** @param round AIへ依頼したときのラウンド番号 */
   applyAiReply(aiId: string, round: number, qaId: string, reply: string, ok: boolean): void {
     if (this.isCurrentItoRound(round)) this.itoAi.applyReply(aiId, qaId, reply, ok ? 'answered' : 'failed');
   }

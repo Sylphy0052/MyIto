@@ -344,11 +344,11 @@ export interface ClientEventPayloads {
   /** ito: ホストが待合室でAIの参加者を1人足す */
   'ai:add': Empty;
   /** ito: ホストが待合室でAIの参加者を外す。id は席のID */
-  'ai:remove': Fields<'id'>;
+  'ai:remove': Fields<'aiId'>;
   /** ito: 人がAIへ質問する。aiId は宛先の席のID */
   'ai:ask': Fields<'aiId' | 'question'>;
   /** ito: ホストが、例えを作れなかったAIに作り直させる。id は席のID */
-  'ai:regen': Fields<'id'>;
+  'ai:regen': Fields<'aiId'>;
 }
 export type ClientEventName = keyof ClientEventPayloads;
 

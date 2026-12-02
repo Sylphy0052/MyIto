@@ -249,7 +249,7 @@ export function RoomScreen({ view, act, onLeave, connected }: Props) {
 
         {view.phase === 'lobby' ? (
           <m.div key="lobby" initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }}>
-            <Lobby view={view} isHost={isHost} act={act} />
+            <Lobby view={view} isHost={isHost} act={act} nameOf={nameOf} />
           </m.div>
         ) : isDoorsRound && view.doors ? (
           <m.div key="doors" initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }}>

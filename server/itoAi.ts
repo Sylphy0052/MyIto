@@ -1,22 +1,19 @@
+// itoのAI参加者。AIごとに別のペルソナと記録 (セッション) を持ち、ASK APIを呼ぶたびに、そのAIの記録だけから入力を組み立てる。
+// ほかのAIの数字・理由は入れない。会話の継続はASK側ではなく、この記録で再現する (毎回新しい chatId)
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { AI_ASK_INTERVAL_MS, LIMITS, type AiHintState, type AiPlayerView, type AiQaStatus, type AiQaView } from '../shared/types';
 import { ASK_MODEL, AiLimitError, acquireAiSlot, askChat, looksUnsafe, roomAiSignal } from './ai';
 import { GameError } from './errors';
 
-/**
- * itoのAI参加者。AIごとに別のペルソナと記録 (セッション) を持ち、ASK APIを呼ぶたびに、そのAIの記録だけから入力を組み立てる。
- * ほかのAIの数字・理由は入れない。会話の継続はASK側ではなく、この記録で再現する (毎回新しい chatId)
- */
-
 /** 例えの理由の長さとしてAIに頼む目安 */
 const REASON_REQUEST_CHARS = 80;
 /** 例えの理由を切り詰める上限。目安をはみ出しても、ここまでは使う */
 const REASON_MAX_CHARS = 160;
 /** 例え・回答の試行回数 (数字ガードに掛かったときの作り直しは1回) */
-const ATTEMPTS = 2;
+const HINT_ATTEMPTS = 2;
 /** 回数枠・同時実行枠で断られたときの再試行の回数と間隔。断られた呼出は ASK へ届いていない */
-const LIMIT_RETRIES = 2;
+const AI_LIMIT_RETRIES = 2;
 const LIMIT_RETRY_DELAY_MS = 3_000;
 /** 質問の呼出に失敗したときに回答欄へ出す文 */
 export const AI_REPLY_FAILED = 'いまは答えられません';
@@ -150,7 +147,7 @@ const ONES_READINGS: readonly (readonly string[])[] = [
   ['きゅう'],
 ];
 /** 3文字以下の読み (さん・なな・じゅう) は普通の言葉 (〜さん・ななめ) に紛れるので、数を表す語が続くときだけ止める */
-const SHORT_READING = 3;
+const SHORT_READING_MAX_LEN = 3;
 /** 読みに続く数を表す語。「だい」「こ」「さい」「わり」は普通の言葉 (にだいたい・にこにこ・にさいご・にわりと) に当たるので持たない */
 const KANA_COUNTER_AFTER = '(?:点|位|台|個|歳|才|割|くらい|ぐらい|前後|てん)';
 
@@ -276,7 +273,7 @@ function spokenLeak(loose: string, compact: string, n: number): boolean {
   for (const hira of kanaForms(n)) {
     for (const form of [hira, toKatakana(hira)]) {
       const hit =
-        form.length > SHORT_READING
+        form.length > SHORT_READING_MAX_LEN
           ? compact.includes(form)
           : new RegExp(`${form}${KANA_COUNTER_AFTER}`).test(compact) || standaloneWord(form).test(loose);
       if (hit) return true;
@@ -434,7 +431,7 @@ async function call(roomCode: string, template: string, data: unknown, roundSign
       const { message } = await askChat(template, JSON.stringify(data), ASK_MODEL, signal);
       return message;
     } catch (e) {
-      if (!(e instanceof AiLimitError) || i >= LIMIT_RETRIES) throw e;
+      if (!(e instanceof AiLimitError) || i >= AI_LIMIT_RETRIES) throw e;
       await delay(LIMIT_RETRY_DELAY_MS, undefined, { signal });
     }
   }
@@ -478,7 +475,7 @@ export async function generateHints(
   const accepted: DoneHint[] = [];
   let missing = [...need];
   let retryNote = '';
-  for (let attempt = 0; attempt < ATTEMPTS && missing.length > 0; attempt++) {
+  for (let attempt = 0; attempt < HINT_ATTEMPTS && missing.length > 0; attempt++) {
     const message = await call(roomCode, hintTemplate(persona, missing, [...done, ...accepted], retryNote), { topic }, roundSignal);
     const parsed = parseObject(message);
     const items = Array.isArray(parsed?.cards) ? parsed.cards : [];
@@ -516,7 +513,7 @@ export async function generateReply(
 ): Promise<string> {
   const values = cards.map((c) => c.value);
   let retryNote = '';
-  for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
+  for (let attempt = 0; attempt < HINT_ATTEMPTS; attempt++) {
     const reply = clean(await call(roomCode, replyTemplate(persona, cards, retryNote), data, roundSignal), LIMITS.aiReply);
     const found = reply ? (numberLeak(reply, values) ?? (looksUnsafe(reply) ? '使えない文字' : null)) : '空の回答';
     if (!found) return reply;

@@ -40,6 +40,10 @@ const DRAG_THRESHOLD_PX = 6;
 const ROW_MARGIN_PX = 40;
 const LAYOUT_TRANSITION = { type: 'spring', stiffness: 500, damping: 40 } as const;
 
+function isOver(el: HTMLElement | null, x: number, y: number): boolean {
+  return !!el && contains(el.getBoundingClientRect(), x, y);
+}
+
 function contains(rect: DOMRect, x: number, y: number, margin = 0): boolean {
   return x >= rect.left - margin && x <= rect.right + margin && y >= rect.top - margin && y <= rect.bottom + margin;
 }
@@ -142,9 +146,7 @@ export function Board({ view, isHost, nameOf, act, onHint, isDealing }: Props) {
         y: e.clientY,
         isMoving,
         insertAt: rowRef.current ? findInsertIndex(rowRef.current, d.cardId, e.clientX, e.clientY) : null,
-        isOverHand:
-          (!!handRef.current && contains(handRef.current.getBoundingClientRect(), e.clientX, e.clientY)) ||
-          (!!aiHandRef.current && contains(aiHandRef.current.getBoundingClientRect(), e.clientX, e.clientY)),
+        isOverHand: isOver(handRef.current, e.clientX, e.clientY) || isOver(aiHandRef.current, e.clientX, e.clientY),
       });
     };
     const onUp = (e: PointerEvent) => {
@@ -154,13 +156,12 @@ export function Board({ view, isHost, nameOf, act, onHint, isDealing }: Props) {
       if (!d.isMoving) return;
       if (d.from === 'row') settle.current = d.cardId;
       const { byId: cards, you, act: send, aiIds: ais } = latest.current;
+      const owner = cards.get(d.cardId)?.ownerId ?? '';
+      // 自分のカードか、自分が代わりに操作できるAIのカード
+      const canReturnToHand = owner === you || ais.has(owner);
       if (d.insertAt !== null) {
         void send(d.from === 'hand' ? 'place' : 'move', { cardId: d.cardId, toIndex: d.insertAt });
-      } else if (
-        d.from === 'row' &&
-        d.isOverHand &&
-        (cards.get(d.cardId)?.ownerId === you || ais.has(cards.get(d.cardId)?.ownerId ?? ''))
-      ) {
+      } else if (d.from === 'row' && d.isOverHand && canReturnToHand) {
         // 手札へ戻すカードは、列に付け直されない
         settle.current = null;
         void send('unplace', { cardId: d.cardId });
@@ -324,7 +325,7 @@ export function Board({ view, isHost, nameOf, act, onHint, isDealing }: Props) {
             failedAis.map((a) => (
               <p key={a.id} className="muted">
                 {nameOf(a.id)}は例えを作れませんでした{' '}
-                <button className="small" onClick={() => act('ai:regen', { id: a.id })}>
+                <button className="small" onClick={() => act('ai:regen', { aiId: a.id })}>
                   例えを作り直す
                 </button>
               </p>
@@ -356,7 +357,7 @@ export function Board({ view, isHost, nameOf, act, onHint, isDealing }: Props) {
         </section>
       )}
 
-      <AiQa view={view} act={act} />
+      <AiQa view={view} act={act} nameOf={nameOf} />
 
       {draggedCard && drag && (
         <div className="drag-ghost" style={{ left: drag.x - drag.offsetX, top: drag.y - drag.offsetY }}>

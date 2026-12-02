@@ -101,7 +101,7 @@ try {
   const personas = host.state.aiPlayers.map((a) => a.persona);
   check(new Set(names).size === 4 && new Set(personas).size === 4, `名前と性格が重ならない: ${names.join('・')}`);
   check(!(await guest.emit('ai:add')).ok, 'ホスト以外はAIを足せない');
-  check((await host.emit('ai:remove', { id: aiIds(host.state)[0] })).ok, 'ホストがAIを1人外せる');
+  check((await host.emit('ai:remove', { aiId: aiIds(host.state)[0] })).ok, 'ホストがAIを1人外せる');
   await sleep(200);
   check(host.state.aiPlayers.length === 3, `外した後は3人 (${host.state.aiPlayers.length})`);
   check(host.state.hostId === host.state.you, 'ホストは人のまま');
@@ -183,15 +183,15 @@ try {
   check((await host.emit('open')).ok, '全部並べると公開できる');
   await until(() => host.state.phase === 'result', '結果', 30_000);
   const valuesOf = new Map(ais.map((id) => [id, host.state.cards.filter((c) => c.ownerId === id).map((c) => c.value)]));
-  const nameOf = new Map(host.state.players.map((p) => [p.id, p.name]));
+  const nameById = new Map(host.state.players.map((p) => [p.id, p.name]));
   let mixed = 0;
   for (const r of mock.state.requests) {
     const name = /- 名前: (.+)/.exec(r.template)?.[1];
     if (!name) continue;
-    const id = [...nameOf].find(([, n]) => n === name)?.[0];
+    const id = [...nameById].find(([, n]) => n === name)?.[0];
     const mine = valuesOf.get(id) ?? [];
     const seen = [...r.template.matchAll(/数字 (\d+)/g)].map((m) => Number(m[1]));
-    const otherReasons = ais.filter((x) => x !== id).some((x) => `${r.template}${r.userInput}`.includes(`ひみつメモ:${nameOf.get(x)}`));
+    const otherReasons = ais.filter((x) => x !== id).some((x) => `${r.template}${r.userInput}`.includes(`ひみつメモ:${nameById.get(x)}`));
     if (seen.some((v) => !mine.includes(v)) || otherReasons) mixed++;
   }
   check(mixed === 0, `AIごとの入力に他のAIの数字・理由が混ざらない (混ざった件数 ${mixed})`);
@@ -224,8 +224,8 @@ try {
       host.state.cards.filter((c) => ais.includes(c.ownerId)).every((c) => c.hint === ''),
     '作り直しても数字入りなら例えは空のまま',
   );
-  check(!(await guest.emit('ai:regen', { id: ais[0] })).ok, 'ホスト以外は作り直せない');
-  check((await host.emit('ai:regen', { id: ais[0] })).ok, 'ホストは作り直しを頼める');
+  check(!(await guest.emit('ai:regen', { aiId: ais[0] })).ok, 'ホスト以外は作り直せない');
+  check((await host.emit('ai:regen', { aiId: ais[0] })).ok, 'ホストは作り直しを頼める');
   await sleep(100);
   await until(() => allHintsSettled(host.state), '作り直しの結果');
   const placedEmpty = await placeAll(host, guest);

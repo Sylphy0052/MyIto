@@ -8,10 +8,9 @@ export function AiBadge() {
 }
 
 /** 待合室のAI参加者の一覧と、ホスト用の追加・外すボタン (itoだけ) */
-export function AiLobbyPanel({ view, isHost, act }: { view: RoomView; isHost: boolean; act: Act }) {
+export function AiLobbyPanel({ view, isHost, act, nameOf }: { view: RoomView; isHost: boolean; act: Act; nameOf: (id: string) => string }) {
   if (view.mode !== 'ito') return null;
   if (!view.aiAvailable && view.aiPlayers.length === 0) return null;
-  const nameOf = (id: string) => view.players.find((p) => p.id === id)?.name ?? '?';
   return (
     <div className="ai-lobby">
       {isHost && view.aiAvailable && (
@@ -25,7 +24,7 @@ export function AiLobbyPanel({ view, isHost, act }: { view: RoomView; isHost: bo
             <li key={a.id}>
               <strong>{nameOf(a.id)}</strong> <AiBadge /> <span className="muted">{a.persona}</span>
               {isHost && (
-                <button className="small" onClick={() => act('ai:remove', { id: a.id })}>
+                <button className="small" onClick={() => act('ai:remove', { aiId: a.id })}>
                   外す
                 </button>
               )}
@@ -38,11 +37,10 @@ export function AiLobbyPanel({ view, isHost, act }: { view: RoomView; isHost: bo
 }
 
 /** AIへの質問と回答の欄。送信欄はplaying中だけ。ackのエラーはactが画面上部に出す */
-export function AiQa({ view, act }: { view: RoomView; act: Act }) {
+export function AiQa({ view, act, nameOf }: { view: RoomView; act: Act; nameOf: (id: string) => string }) {
   const [aiId, setAiId] = useState('');
   const [question, setQuestion] = useState('');
   if (view.aiPlayers.length === 0) return null;
-  const nameOf = (id: string) => view.players.find((p) => p.id === id)?.name ?? '?';
   const target = view.aiPlayers.find((a) => a.id === aiId) ?? view.aiPlayers[0]!;
   const isWaiting = view.aiQa.some((q) => q.aiId === target.id && q.status === 'waiting');
   const canSend = !isWaiting && question.trim().length > 0;
