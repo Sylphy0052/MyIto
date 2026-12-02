@@ -14,3 +14,4 @@
 - [e2eでGMの決め方のselectを掴めずタイムアウトする](e2e-lobby-select-by-row.md) — labelと結びついていない。`.field-row`の見出しで絞って掴む
 - [worktree作業中に相対パスでfinalize.pyを流す](finalize-from-main-cwd.md) — cwdがmainのままだと古いスクリプトがmain側へ書く。絶対パスと`--public`を明示する
 - [sandbox内でサーバの型検査と起動確認をする](sandbox-server-check.md) — worktreeで先に`npm ci`。tsxは`node --import tsx`で読む
+- [遊んだ内容の記録 (JSONL) を取り出す](game-log-retrieval.md) — 置き場所はnamed volume `gamelog`。`docker compose cp`で写し、jqで読む。`down -v`で消える
