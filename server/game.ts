@@ -712,7 +712,10 @@ export class Room {
     this.requireHost(playerId);
     // 未指定は従来どおり (状況を問わない)。それ以外の型を未指定として通すと、意図の食い違いを確かめずに進む
     if (abort !== undefined && typeof abort !== 'boolean') throw new GameError('中止の指定が正しくありません');
-    if (this.phase === 'revealing') throw new GameError('めくり終わるまで待ってください');
+    if (this.phase === 'revealing') {
+      // 中止の確認中に時間切れでめくりが始まったときは、中止が断られたことを伝える
+      throw new GameError(abort === true ? 'ラウンドはもう終わっています。めくり終わるまで待ってください' : 'めくり終わるまで待ってください');
+    }
     const isRoundRunning = this.doors?.isRunning === true || (this.mode === 'ito' && this.phase === 'playing');
     if (abort === true && !isRoundRunning) throw new GameError('ラウンドはもう終わっています。結果を確認してください');
     if (abort === false && isRoundRunning) throw new GameError('ラウンドが進行中です');

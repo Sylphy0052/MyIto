@@ -72,6 +72,8 @@ export function CorrectPanel({ p, canLie, act, onClose }: { p: ProposalView; can
   const replies = p.kind === 'question' ? QUESTION_REPLIES : GUESS_REPLIES;
   // 嘘を付けるのは、元から嘘だった提案か、嘘の残りがあるとき
   const showLie = p.kind === 'question' && (canLie || p.lie === true);
+  // チェック欄が消えた後は、隠れたチェックを送らない (別の提案で嘘を使い切ったときなど)
+  const lie = isLie && showLie;
   return (
     <div className="correct-panel">
       <div className="reply-buttons">
@@ -79,10 +81,10 @@ export function CorrectPanel({ p, canLie, act, onClose }: { p: ProposalView; can
           <button
             key={r}
             className={`reply-button ${replyTone(r)}`}
-            disabled={r === p.reply && isLie === (p.lie === true)}
+            disabled={r === p.reply && lie === (p.lie === true)}
             onClick={() => {
               if (!confirmReply(p, r)) return;
-              void act('doors:correct', { id: p.id, reply: r, lie: isLie });
+              void act('doors:correct', { id: p.id, reply: r, lie });
               onClose();
             }}
           >
