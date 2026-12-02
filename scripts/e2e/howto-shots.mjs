@@ -3,7 +3,7 @@
 // 使い方: node howto-shots.mjs <base URL> [出力dir (既定: ../../client/public/howto)]
 // 必要: ffmpeg (libwebp)。環境変数CHROME_PATHでChromeの場所を上書きできる
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { launchChrome } from './lib.mjs';
@@ -12,7 +12,8 @@ const base = process.argv[2] ?? 'http://localhost:47213';
 const out = process.argv[3] ?? new URL('../../client/public/howto', import.meta.url).pathname;
 mkdirSync(out, { recursive: true });
 try {
-  execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' });
+  const encoders = execFileSync('ffmpeg', ['-hide_banner', '-encoders'], { encoding: 'utf8' });
+  if (!encoders.includes('libwebp')) throw new Error('libwebp が無い');
 } catch {
   console.error('ffmpeg (libwebp対応) が必要です。インストールしてから実行してください');
   process.exit(1);
@@ -130,12 +131,12 @@ try {
 }
 
 // png -> webp
-try {
-  for (const f of readdirSync(tmp).filter((n) => n.endsWith('.png'))) {
-    const dest = join(out, f.replace(/\.png$/, '.webp'));
-    execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-i', join(tmp, f), '-quality', WEBP_QUALITY, dest]);
-    console.log(`wrote ${dest}`);
-  }
-} finally {
-  rmSync(tmp, { recursive: true, force: true });
+// 全部変換できてから出力dirへ移す (途中で失敗しても、新旧の画像が混ざらない)。tmpはexitフックが消す
+for (const f of readdirSync(tmp).filter((n) => n.endsWith('.png'))) {
+  const dest = join(tmp, f.replace(/\.png$/, '.webp'));
+  execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-i', join(tmp, f), '-quality', WEBP_QUALITY, dest]);
+}
+for (const f of readdirSync(tmp).filter((n) => n.endsWith('.webp'))) {
+  copyFileSync(join(tmp, f), join(out, f));
+  console.log(`wrote ${join(out, f)}`);
 }
