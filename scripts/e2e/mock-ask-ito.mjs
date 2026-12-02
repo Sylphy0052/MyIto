@@ -33,7 +33,11 @@ function readHintRequest(template) {
 /** 回答の依頼のテンプレートから、名前と自分の数字・例え・理由を読む */
 function readReplyRequest(template) {
   const name = /- 名前: (.+)/.exec(template)?.[1] ?? '';
-  const cards = [...template.matchAll(/- 数字 (\d+): 例え「(.*?)」 理由: (.*)/g)].map((m) => ({ value: Number(m[1]), hint: m[2], reason: m[3] }));
+  const cards = [...template.matchAll(/- 数字 (\d+): 例え「(.*?)」 理由: (.*)/g)].map((m) => ({
+    value: Number(m[1]),
+    hint: m[2],
+    reason: m[3],
+  }));
   return { name, cards };
 }
 
@@ -86,7 +90,10 @@ export function startMockAskIto(port) {
             return token(res, `${name}の数字は${first?.value ?? 0}だよ`);
           }
           const said = (input.history ?? []).length;
-          return token(res, `${name}です。例え「${first?.hint ?? ''}」にしたのは、${first?.reason ?? ''}だから。これまでの回答は${'あ'.repeat(said)}件ぶん覚えています`);
+          return token(
+            res,
+            `${name}です。例え「${first?.hint ?? ''}」にしたのは、${first?.reason ?? ''}だから。これまでの回答は${'あ'.repeat(said)}件ぶん覚えています`,
+          );
         }
         // 上のどれでもなければ、お題の候補として返す (ロビーのお題生成)
         token(res, '朝の眠気の強さ\n');

@@ -159,7 +159,11 @@ export function Board({ view, isHost, nameOf, act, onHint, isDealing }: Props) {
       const { byId: cards, you, act: send, aiIds: ais } = latest.current;
       if (d.insertAt !== null) {
         void send(d.from === 'hand' ? 'place' : 'move', { cardId: d.cardId, toIndex: d.insertAt });
-      } else if (d.from === 'row' && d.isOverHand && (cards.get(d.cardId)?.ownerId === you || ais.has(cards.get(d.cardId)?.ownerId ?? ''))) {
+      } else if (
+        d.from === 'row' &&
+        d.isOverHand &&
+        (cards.get(d.cardId)?.ownerId === you || ais.has(cards.get(d.cardId)?.ownerId ?? ''))
+      ) {
         // 手札へ戻すカードは、列に付け直されない
         settle.current = null;
         void send('unplace', { cardId: d.cardId });

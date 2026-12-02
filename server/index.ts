@@ -381,9 +381,7 @@ async function runItoAiJob(room: Room, round: number, job: ItoAiJob): Promise<vo
   }
   // 人が書いた例え (ほかの参加者のもの) は公開情報なので渡す。ほかのAIの数字・理由は渡さない
   const names = new Map(room.players.map((p) => [p.id, p.name]));
-  const hints = room.cards
-    .filter((c) => c.ownerId !== job.aiId && c.hint)
-    .map((c) => ({ name: names.get(c.ownerId) ?? '', hint: c.hint }));
+  const hints = room.cards.filter((c) => c.ownerId !== job.aiId && c.hint).map((c) => ({ name: names.get(c.ownerId) ?? '', hint: c.hint }));
   try {
     const reply = await generateReply(room.code, job.persona, job.cards, {
       topic: room.topic,

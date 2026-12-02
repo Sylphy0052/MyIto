@@ -23,7 +23,13 @@ const check = (cond, label) => {
 
 const mock = await startMockAskIto(MOCK_PORT);
 const server = spawn(process.execPath, ['--import', 'tsx', 'server/index.ts'], {
-  env: { ...process.env, PORT: String(SERVER_PORT), ASK_API_URL: `http://localhost:${MOCK_PORT}`, ASK_API_KEY: 'dummy-key', ASK_PROJECT_ID: '1' },
+  env: {
+    ...process.env,
+    PORT: String(SERVER_PORT),
+    ASK_API_URL: `http://localhost:${MOCK_PORT}`,
+    ASK_API_KEY: 'dummy-key',
+    ASK_PROJECT_ID: '1',
+  },
   stdio: ['ignore', 'pipe', 'pipe'],
 });
 const serverLog = [];
@@ -118,7 +124,10 @@ try {
   const ais = aiIds(host.state);
   const aiCards = host.state.cards.filter((c) => ais.includes(c.ownerId));
   check(aiCards.length === 4 && aiCards.every((c) => c.hint && c.value === null), 'AIのカードに例えが付き、数字は人に配られない');
-  check(guest.state.cards.filter((c) => ais.includes(c.ownerId)).every((c) => c.value === null), 'ゲストの画面にもAIの数字は無い');
+  check(
+    guest.state.cards.filter((c) => ais.includes(c.ownerId)).every((c) => c.value === null),
+    'ゲストの画面にもAIの数字は無い',
+  );
   check(!JSON.stringify(host.state).includes('ひみつメモ'), '例えの理由は配信されない');
   const hintCall = mock.state.requests.filter((r) => r.template.includes('{"cards": [{"card": 1'));
   check(hintCall.length === 2, `例えはAI1人につき1回呼ぶ (${hintCall.length}回)`);
@@ -133,7 +142,10 @@ try {
   await until(() => host.state.aiQa.some((q) => q.status === 'answered'), '回答');
   const qa1 = host.state.aiQa.find((q) => q.aiId === ai1);
   check(qa1?.status === 'answered' && qa1.askerName === 'ゲスト' && qa1.reply.includes('例え'), `回答が全員に見える: ${qa1?.reply}`);
-  check(guest.state.aiQa.some((q) => q.id === qa1?.id && q.reply === qa1?.reply), 'ゲストの画面にも同じ回答');
+  check(
+    guest.state.aiQa.some((q) => q.id === qa1?.id && q.reply === qa1?.reply),
+    'ゲストの画面にも同じ回答',
+  );
   const quick = await guest.emit('ai:ask', { aiId: ai2, question: '続けて' });
   check(!quick.ok, `同じ人は5秒に1件まで (${quick.error})`);
 
@@ -149,7 +161,10 @@ try {
   await host.emit('ai:ask', { aiId: ai1, question: '一回だけ教えて' });
   await until(() => host.state.aiQa.filter((q) => q.aiId === ai1 && q.status === 'answered').length === 2, '作り直しの回答');
   const fixed = host.state.aiQa.filter((q) => q.aiId === ai1).at(-1);
-  check(fixed?.reply.includes('例え') && fixed.reply.includes('あ'), `1回目が数字入りなら作り直した回答が出て、過去の回答を渡している: ${fixed?.reply}`);
+  check(
+    fixed?.reply.includes('例え') && fixed.reply.includes('あ'),
+    `1回目が数字入りなら作り直した回答が出て、過去の回答を渡している: ${fixed?.reply}`,
+  );
 
   await sleep(5_100);
   await guest.emit('ai:ask', { aiId: ai2, question: '失敗して' });
@@ -183,7 +198,10 @@ try {
   // ---- 待合室へ戻ると記録が消える ----
   await host.emit('lobby');
   await sleep(200);
-  check(host.state.aiQa.length === 0 && host.state.aiPlayers.every((a) => a.hintState === 'idle'), '待合室に戻ると質問の記録が消え、AIは残る');
+  check(
+    host.state.aiQa.length === 0 && host.state.aiPlayers.every((a) => a.hintState === 'idle'),
+    '待合室に戻ると質問の記録が消え、AIは残る',
+  );
   check(host.state.aiPlayers.length === 2, 'ペルソナ (AIの席) は残る');
 
   // ---- 例えの数字ガード ----
@@ -200,7 +218,8 @@ try {
   await host.emit('start');
   await until(() => allHintsSettled(host.state), '例え (失敗)');
   check(
-    host.state.aiPlayers.every((a) => a.hintState === 'failed') && host.state.cards.filter((c) => ais.includes(c.ownerId)).every((c) => c.hint === ''),
+    host.state.aiPlayers.every((a) => a.hintState === 'failed') &&
+      host.state.cards.filter((c) => ais.includes(c.ownerId)).every((c) => c.hint === ''),
     '作り直しても数字入りなら例えは空のまま',
   );
   check(!(await guest.emit('ai:regen', { id: ais[0] })).ok, 'ホスト以外は作り直せない');

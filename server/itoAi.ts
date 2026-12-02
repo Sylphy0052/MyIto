@@ -196,7 +196,10 @@ function hintTemplate(p: Persona, need: readonly HintCard[], done: readonly Done
     'あなたのカード (秘密です):',
     ...need.map((c, i) => `- カード${i + 1}: 数字 ${c.value}`),
     ...(done.length > 0
-      ? ['すでに出した例え (変えません。新しい例えはこれと大小が食い違わないようにしてください):', ...done.map((c) => `- 数字 ${c.value}: 「${c.hint}」 理由: ${c.reason}`)]
+      ? [
+          'すでに出した例え (変えません。新しい例えはこれと大小が食い違わないようにしてください):',
+          ...done.map((c) => `- 数字 ${c.value}: 「${c.hint}」 理由: ${c.reason}`),
+        ]
       : []),
     'お題 (topic) の尺度に沿って、各カードの例えを1つずつ決めてください。数字が大きいほど、お題の尺度で大きい側のものにしてください。あなたらしい言葉選びにしてください。',
     `例えは1つ${LIMITS.hint}字以内にしてください。${NO_NUMBER_RULE}`,
@@ -300,7 +303,9 @@ export async function generateHints(
     let leak = '';
     const stillMissing: HintCard[] = [];
     missing.forEach((card, i) => {
-      const item = items.find((x): x is Record<string, unknown> => typeof x === 'object' && x !== null && (x as Record<string, unknown>).card === i + 1);
+      const item = items.find(
+        (x): x is Record<string, unknown> => typeof x === 'object' && x !== null && (x as Record<string, unknown>).card === i + 1,
+      );
       const hint = clean(item?.hint, LIMITS.hint);
       const reason = clean(item?.reason, MAX_REASON_CHARS);
       const found = hint ? (numberLeak(hint, values) ?? (looksUnsafe(hint) ? '使えない文字' : null)) : '空の例え';
@@ -362,7 +367,15 @@ interface AiSession {
 
 export type ItoAiJob =
   | { kind: 'hint'; aiId: string; persona: Persona; need: HintCard[]; done: DoneHint[] }
-  | { kind: 'ask'; aiId: string; persona: Persona; cards: DoneHint[]; qaId: string; history: QaRecord[]; question: { askerName: string; text: string } };
+  | {
+      kind: 'ask';
+      aiId: string;
+      persona: Persona;
+      cards: DoneHint[];
+      qaId: string;
+      history: QaRecord[];
+      question: { askerName: string; text: string };
+    };
 
 /** ルーム内のAI参加者の記録と、ASK APIを呼ぶ順番待ちの列 */
 export class ItoAiTable {
@@ -512,7 +525,7 @@ export class ItoAiTable {
 
   applyReply(aiId: string, qaId: string, reply: string, status: AiQaStatus): void {
     const entry = this.sessions.get(aiId)?.qa.find((q) => q.id === qaId);
-    if (!entry || entry.status !== 'waiting') return;
+    if (entry?.status !== 'waiting') return;
     entry.reply = reply;
     entry.status = status;
   }
@@ -525,6 +538,15 @@ export class ItoAiTable {
     return [...this.sessions]
       .flatMap(([aiId, s]) => s.qa.map((q) => ({ ...q, aiId })))
       .sort((a, b) => a.seq - b.seq)
-      .map(({ id, seq, aiId, askerId, askerName, question, reply, status }) => ({ id, seq, aiId, askerId, askerName, question, reply, status }));
+      .map(({ id, seq, aiId, askerId, askerName, question, reply, status }) => ({
+        id,
+        seq,
+        aiId,
+        askerId,
+        askerName,
+        question,
+        reply,
+        status,
+      }));
   }
 }
