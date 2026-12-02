@@ -1,11 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import { m, type Variants } from 'motion/react';
 import type { DoorsView, RoomView } from '../../shared/types';
 import type { Act } from './RoomScreen';
 import { LogRow, REPLY_LABEL, STATUS_LABEL, kindLabel } from './DoorsParts';
-import { copyText } from './copyText';
-
-const COPIED_LABEL_MS = 2000;
+import { useCopiedFlag } from './useCopiedFlag';
 
 // 嘘印の付いた回答を順にめくって公開する (itoの結果のめくりと同じstagger)
 const liesVariants: Variants = {
@@ -84,17 +82,8 @@ export function DoorsResult({ view, doors, isHost, act, isJustFinished }: Props)
     };
   }, [isWin, isJustFinished]);
 
-  const [copiedAt, setCopiedAt] = useState(0);
-  useEffect(() => {
-    if (copiedAt === 0) return;
-    const timer = setTimeout(() => setCopiedAt(0), COPIED_LABEL_MS);
-    return () => clearTimeout(timer);
-  }, [copiedAt]);
-  const copyLog = async () => {
-    const text = logText(view, doors);
-    if (await copyText(text)) setCopiedAt(Date.now());
-    else window.prompt('ログ', text);
-  };
+  const { isCopied, copy } = useCopiedFlag();
+  const copyLog = () => copy(logText(view, doors), 'ログ');
 
   return (
     <section className={`result doors-result ${isLose ? 'is-lose' : ''}`}>
@@ -138,7 +127,7 @@ export function DoorsResult({ view, doors, isHost, act, isJustFinished }: Props)
       </ol>
       <div className="result-actions">
         <button className="small" onClick={() => void copyLog()}>
-          {copiedAt ? 'コピーしました' : 'ログをコピー'}
+          {isCopied ? 'コピーしました' : 'ログをコピー'}
         </button>
         {isHost ? (
           <button className="primary" onClick={() => act('lobby', { abort: false })}>

@@ -5,7 +5,7 @@ import { isDoorsPhase, type ClientEventName, type ClientEventPayloads, type Room
 import { Lobby } from './Lobby';
 import { DEAL_INTERVAL_S } from './dealTiming';
 import { ChunkErrorBoundary, GameLoading, lazyGame } from './lazyGame';
-import { copyText } from './copyText';
+import { useCopiedFlag } from './useCopiedFlag';
 import { HowToButton } from './HowTo';
 import { ItoMisses } from './ItoMisses';
 import { isPerfectOrder } from '../../shared/itoOrder';
@@ -13,7 +13,6 @@ import { isPerfectOrder } from '../../shared/itoOrder';
 const Board = lazyGame(() => import('./Board').then((m) => ({ default: m.Board })));
 const Doors = lazyGame(() => import('./Doors').then((m) => ({ default: m.Doors })));
 
-const COPIED_LABEL_MS = 2000;
 // お知らせが消えるとき、余白ごと畳んで下の要素を詰める
 const NOTICE_COLLAPSE = { opacity: 0, height: 0, marginTop: 0, marginBottom: 0, paddingTop: 0, paddingBottom: 0 };
 
@@ -126,23 +125,8 @@ export function RoomScreen({ view, act, onLeave, connected }: Props) {
     };
   }, [isPerfect, flow.isJustFinished]);
   const inviteUrl = `${location.origin}/?room=${view.code}&k=${encodeURIComponent(view.joinKey)}`;
-  // 最後にコピーできた時刻。0 なら表示を戻す。連打したときは最後に押してから数える
-  const [copiedAt, setCopiedAt] = useState(0);
-  useEffect(() => {
-    if (copiedAt === 0) return;
-    const timer = setTimeout(() => setCopiedAt(0), COPIED_LABEL_MS);
-    return () => clearTimeout(timer);
-  }, [copiedAt]);
-  const isCopied = copiedAt !== 0;
-  const copyInvite = async () => {
-    const isOk = await copyText(inviteUrl);
-    if (!isOk) {
-      // どの方法でもコピーできないときは、手で選んでコピーできるように出す
-      window.prompt('招待URL', inviteUrl);
-      return;
-    }
-    setCopiedAt(Date.now());
-  };
+  const { isCopied, copy } = useCopiedFlag();
+  const copyInvite = () => copy(inviteUrl, '招待URL');
 
   return (
     <div className="room">
