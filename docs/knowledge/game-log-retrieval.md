@@ -53,3 +53,4 @@ jq -c 'select(.ev=="ai:call" and .ok==false) | {t,room,kind,error}' game-logs/*.
 - `docker compose rm -f`と`scripts/deploy.sh`の入れ替えでは消えない。`docker compose down -v`と`docker volume rm`で消える
 - 公開サーバの初回起動で書けなかったとき (`[gameLog] 記録を書けませんでした`がログに出る) は、volumeが`node`所有を引き継がなかった。ホストにディレクトリを作ってUID 1000へ`chown`し、bind mount (`./logs:/app/logs`) に切り替える
 - 書けないときもゲームは止まらない。エラーは1分に1回だけ出る
+- OSやWSLごと強制終了した直後は、ファイルの途中に空バイト (NUL) の塊が入り、`jq`が`Cannot index number`で止まることがある (手元で891バイト確認。前後の行は無事)。`tr -d '\0' < game-YYYY-MM-DD.jsonl | jq ...`で読む
