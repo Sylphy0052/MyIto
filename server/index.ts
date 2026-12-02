@@ -46,6 +46,11 @@ const CREATE_MAX_PER_WINDOW = 5;
 // 接続元アドレスごとの、まだ一度もロビーを出ていないルームの数の上限。
 // 作っては離れるのを繰り返して、少ないアドレスで MAX_ROOMS を埋められないようにする
 const MAX_UNPLAYED_ROOMS_PER_KEY = 5;
+// 接続元アドレスごとの、itoのAI参加者への質問と例えの作り直しの上限 (全ルーム合計)。
+// AI呼出の全体枠 (1分に60回) は全ルームで共有するので、1つの接続元が複数のルームで質問を続けて
+// 全体枠を使い切り、ほかのルームのAIを止められないようにする。同じ回線から数人で遊んでも足りる量にする
+const AI_REQUEST_WINDOW_MS = 60_000;
+const AI_REQUESTS_PER_KEY = 12;
 const MAX_ROOMS = 200;
 // 接続元アドレスごとの同時接続数。同じ回線 (家庭・会議室・社内) で数ルーム遊ぶ使い方は止めない。
 // 50 = 17人が各2〜3タブでも収まる。1部屋14席で3部屋満員でも42本
@@ -159,6 +164,8 @@ type GameSocket = Socket<ClientToServerEvents, ServerToClientEvents, Record<stri
 
 // ルーム作成を数える単位ごとの、直近 CREATE_WINDOW_MS 以内に作った時刻 (古い順)
 const recentCreates = new Map<string, number[]>();
+// AIへの質問・作り直しを数える単位ごとの、直近 AI_REQUEST_WINDOW_MS 以内に受け付けた時刻 (古い順)
+const recentAiRequests = new Map<string, number[]>();
 // 接続元ごとの同時接続数
 const connectionCounts = new Map<string, number>();
 // 接続元ごとの、存在しないコードへの join 失敗のトークンバケット
@@ -234,6 +241,21 @@ function countUnplayedRoomsBy(key: string): number {
   let n = 0;
   for (const [code, creator] of roomCreators) if (creator === key && !playedRooms.has(code)) n++;
   return n;
+}
+
+/**
+ * 接続元ごとのAIへの依頼の上限を確かめてから fn を実行する。上限なら GameError を投げる。
+ * 数えるのは fn が受け付けたとき (投げずに戻ったとき) だけ。宛先違いなどで断った依頼は数えない
+ */
+function withAiRequestQuota(key: string, fn: () => void): void {
+  const now = Date.now();
+  const recent = (recentAiRequests.get(key) ?? []).filter((at) => now - at < AI_REQUEST_WINDOW_MS);
+  if (recent.length >= AI_REQUESTS_PER_KEY) {
+    recentAiRequests.set(key, recent);
+    throw new GameError(`AIへの質問は同じ回線から1分に${AI_REQUESTS_PER_KEY}回までです。少し待ってください`);
+  }
+  fn();
+  recentAiRequests.set(key, [...recent, now]);
 }
 
 function createKey(socket: GameSocket): string {
@@ -749,11 +771,13 @@ io.on('connection', (socket: GameSocket) => {
   );
   socket.on(
     'ai:ask',
-    withRoom(socket, (room, pid, p) => room.askAi(pid, p.aiId, cleanText(p.question, LIMITS.aiQuestion))),
+    withRoom(socket, (room, pid, p) =>
+      withAiRequestQuota(limitKey, () => room.askAi(pid, p.aiId, cleanText(p.question, LIMITS.aiQuestion))),
+    ),
   );
   socket.on(
     'ai:regen',
-    withRoom(socket, (room, pid, p) => room.regenAiHints(pid, p.aiId)),
+    withRoom(socket, (room, pid, p) => withAiRequestQuota(limitKey, () => room.regenAiHints(pid, p.aiId))),
   );
 
   // ---- 10の扉 ----
@@ -841,6 +865,11 @@ setInterval(() => {
     const kept = ats.filter((at) => now - at < CREATE_WINDOW_MS);
     if (kept.length === 0) recentCreates.delete(key);
     else recentCreates.set(key, kept);
+  }
+  for (const [key, ats] of recentAiRequests) {
+    const kept = ats.filter((at) => now - at < AI_REQUEST_WINDOW_MS);
+    if (kept.length === 0) recentAiRequests.delete(key);
+    else recentAiRequests.set(key, kept);
   }
   for (const [key, b] of joinBuckets) {
     refillJoinBucket(b, now);
