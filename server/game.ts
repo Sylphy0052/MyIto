@@ -710,6 +710,8 @@ export class Room {
    */
   backToLobby(playerId: string, abort?: unknown): void {
     this.requireHost(playerId);
+    // 未指定は従来どおり (状況を問わない)。それ以外の型を未指定として通すと、意図の食い違いを確かめずに進む
+    if (abort !== undefined && typeof abort !== 'boolean') throw new GameError('中止の指定が正しくありません');
     if (this.phase === 'revealing') throw new GameError('めくり終わるまで待ってください');
     const isRoundRunning = this.doors?.isRunning === true || (this.mode === 'ito' && this.phase === 'playing');
     if (abort === true && !isRoundRunning) throw new GameError('ラウンドはもう終わっています。結果を確認してください');

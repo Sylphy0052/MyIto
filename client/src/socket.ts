@@ -31,46 +31,66 @@ const LEFT_KEY = 'ito:session-left';
 
 // 席はタブごとに sessionStorage で持つ。localStorage は、タブを閉じて開き直したときに最後の席へ戻るための控え。
 // localStorage だけだと全タブが1つの席を共有し、別の席に入ったタブの token で他のタブが再接続して席を取り違える
-function parseSession(raw: string | null): Session | null {
-  if (!raw) return null;
-  const s = JSON.parse(raw) as Partial<Session>;
-  return s.code && s.token && s.name ? { code: s.code, token: s.token, name: s.name } : null;
+// storage の操作は1回ずつ例外を受ける。片方 (設定で sessionStorage だけ塞がれた環境など) が使えなくても、もう片方は使う。
+// 保存できなくても入室は続ける (自動再入室ができないだけ)
+type StorageKind = 'session' | 'local';
+function storageOf(kind: StorageKind): Storage {
+  return kind === 'session' ? sessionStorage : localStorage;
+}
+function readItem(kind: StorageKind, key: string): string | null {
+  try {
+    return storageOf(kind).getItem(key);
+  } catch {
+    return null;
+  }
+}
+function writeItem(kind: StorageKind, key: string, value: string): void {
+  try {
+    storageOf(kind).setItem(key, value);
+  } catch {
+    // 書けないときは何もしない
+  }
+}
+function removeItem(kind: StorageKind, key: string): void {
+  try {
+    storageOf(kind).removeItem(key);
+  } catch {
+    // 消せないときは何もしない
+  }
 }
 
-export function loadSession(): Session | null {
+function parseSession(raw: string | null): Session | null {
+  if (!raw) return null;
   try {
-    const own = parseSession(sessionStorage.getItem(SESSION_KEY));
-    if (own) return own;
-    // 退室したタブは、別のタブの席の控えへ入り直さない
-    if (sessionStorage.getItem(LEFT_KEY)) return null;
-    // 控えから戻ったら、このタブの席として固定する (後で別のタブが控えを書き換えても、このタブの席は変わらない)
-    const fallback = parseSession(localStorage.getItem(SESSION_KEY));
-    if (fallback) sessionStorage.setItem(SESSION_KEY, JSON.stringify(fallback));
-    return fallback;
+    const s = JSON.parse(raw) as Partial<Session>;
+    return s.code && s.token && s.name ? { code: s.code, token: s.token, name: s.name } : null;
   } catch {
     return null;
   }
 }
 
+export function loadSession(): Session | null {
+  const own = parseSession(readItem('session', SESSION_KEY));
+  if (own) return own;
+  // 退室したタブは、別のタブの席の控えへ入り直さない
+  if (readItem('session', LEFT_KEY)) return null;
+  // 控えから戻ったら、このタブの席として固定する (後で別のタブが控えを書き換えても、このタブの席は変わらない)
+  const fallback = parseSession(readItem('local', SESSION_KEY));
+  if (fallback) writeItem('session', SESSION_KEY, JSON.stringify(fallback));
+  return fallback;
+}
+
 export function saveSession(s: Session): void {
-  try {
-    const raw = JSON.stringify(s);
-    sessionStorage.setItem(SESSION_KEY, raw);
-    sessionStorage.removeItem(LEFT_KEY);
-    localStorage.setItem(SESSION_KEY, raw);
-  } catch {
-    // 保存できなくても入室は続ける (自動再入室ができないだけ)
-  }
+  const raw = JSON.stringify(s);
+  writeItem('session', SESSION_KEY, raw);
+  removeItem('session', LEFT_KEY);
+  writeItem('local', SESSION_KEY, raw);
 }
 
 export function clearSession(): void {
-  try {
-    const mine = loadSession();
-    sessionStorage.removeItem(SESSION_KEY);
-    sessionStorage.setItem(LEFT_KEY, '1');
-    // 控えは、このタブの席のものだけ消す (別のタブが後から入った席の控えは残す)
-    if (mine && parseSession(localStorage.getItem(SESSION_KEY))?.token === mine.token) localStorage.removeItem(SESSION_KEY);
-  } catch {
-    // 読めない・消せないときは何もしない
-  }
+  const mine = loadSession();
+  removeItem('session', SESSION_KEY);
+  writeItem('session', LEFT_KEY, '1');
+  // 控えは、このタブの席のものだけ消す (別のタブが後から入った席の控えは残す)
+  if (mine && parseSession(readItem('local', SESSION_KEY))?.token === mine.token) removeItem('local', SESSION_KEY);
 }
