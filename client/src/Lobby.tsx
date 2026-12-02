@@ -3,12 +3,14 @@ import { AnimatePresence, m, type Variants } from 'motion/react';
 import { LIMITS, TIME_LIMITS, type RoomView } from '../../shared/types';
 import type { Act } from './RoomScreen';
 import { SuggestForm, TopicSuggestions } from './TopicSuggestions';
+import { AiLobbyPanel } from './AiQa';
 import { DoorsSettingsForm, DoorsSummary, MODE_LABEL, ModeToggle, doorsStartBlocker, minPlayers } from './DoorsLobby';
 
 interface Props {
   view: RoomView;
   isHost: boolean;
   act: Act;
+  nameOf: (id: string) => string;
 }
 
 const SOURCE_LABEL = {
@@ -96,7 +98,7 @@ function CandidateList({ view, onPick }: { view: RoomView; onPick?: (index: numb
   );
 }
 
-export function Lobby({ view, isHost, act }: Props) {
+export function Lobby({ view, isHost, act, nameOf }: Props) {
   const [customTopic, setCustomTopic] = useState('');
   const [genre, setGenre] = useState('');
   const [genreCut, setGenreCut] = useState(false);
@@ -132,6 +134,7 @@ export function Lobby({ view, isHost, act }: Props) {
           ゲーム: <strong>{MODE_LABEL[view.mode]}</strong> / {isDoors ? '' : `1人 ${view.cardsPerPlayer} 枚 / 制限時間 ${itoTimeLabel} / `}
           {topicLabel}: {SOURCE_LABEL[view.topicSource]}
         </m.p>
+        <AiLobbyPanel view={view} isHost={false} act={act} nameOf={nameOf} />
         {isDoors && (
           <m.div variants={rowVariants}>
             <DoorsSummary view={view} />
@@ -254,6 +257,10 @@ export function Lobby({ view, isHost, act }: Props) {
           genreInput.current?.focus();
         }}
       />
+
+      <m.div variants={rowVariants}>
+        <AiLobbyPanel view={view} isHost act={act} nameOf={nameOf} />
+      </m.div>
 
       <m.div variants={rowVariants}>
         <m.button

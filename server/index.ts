@@ -20,6 +20,7 @@ import { randomDoorsTheme, randomTopic } from './topics';
 import { AiLimitError, acquireAiSlot, generateTopics, releaseRoomAiSlots, sanitizeGenre } from './ai';
 import type { DoorsRound } from './doors';
 import { answerQuestion, generateSecretAnswer, judgeGuess, type HistoryItem, type Judgement, type SecretAnswer } from './doorsAi';
+import { AI_REPLY_FAILED, generateHints, generateReply, type ItoAiJob } from './itoAi';
 import { normalizeText } from '../shared/normalize';
 
 const PORT = Number(process.env.PORT ?? 47213);
@@ -45,6 +46,11 @@ const CREATE_MAX_PER_WINDOW = 5;
 // 接続元アドレスごとの、まだ一度もロビーを出ていないルームの数の上限。
 // 作っては離れるのを繰り返して、少ないアドレスで MAX_ROOMS を埋められないようにする
 const MAX_UNPLAYED_ROOMS_PER_KEY = 5;
+// 接続元アドレスごとの、itoのAI参加者への質問と例えの作り直しの上限 (全ルーム合計)。
+// AI呼出の全体枠 (1分に60回) は全ルームで共有するので、1つの接続元が複数のルームで質問を続けて
+// 全体枠を使い切り、ほかのルームのAIを止められないようにする。同じ回線から数人で遊んでも足りる量にする
+const AI_REQUEST_WINDOW_MS = 60_000;
+const AI_REQUESTS_PER_KEY = 12;
 const MAX_ROOMS = 200;
 // 接続元アドレスごとの同時接続数。同じ回線 (家庭・会議室・社内) で数ルーム遊ぶ使い方は止めない。
 // 50 = 17人が各2〜3タブでも収まる。1部屋14席で3部屋満員でも42本
@@ -158,6 +164,8 @@ type GameSocket = Socket<ClientToServerEvents, ServerToClientEvents, Record<stri
 
 // ルーム作成を数える単位ごとの、直近 CREATE_WINDOW_MS 以内に作った時刻 (古い順)
 const recentCreates = new Map<string, number[]>();
+// AIへの質問・作り直しを数える単位ごとの、直近 AI_REQUEST_WINDOW_MS 以内に受け付けた時刻 (古い順)
+const recentAiRequests = new Map<string, number[]>();
 // 接続元ごとの同時接続数
 const connectionCounts = new Map<string, number>();
 // 接続元ごとの、存在しないコードへの join 失敗のトークンバケット
@@ -235,6 +243,21 @@ function countUnplayedRoomsBy(key: string): number {
   return n;
 }
 
+/**
+ * 接続元ごとのAIへの依頼の上限を確かめてから fn を実行する。上限なら GameError を投げる。
+ * 数えるのは fn が受け付けたとき (投げずに戻ったとき) だけ。宛先違いなどで断った依頼は数えない
+ */
+function withAiRequestQuota(key: string, fn: () => void): void {
+  const now = Date.now();
+  const recent = (recentAiRequests.get(key) ?? []).filter((at) => now - at < AI_REQUEST_WINDOW_MS);
+  if (recent.length >= AI_REQUESTS_PER_KEY) {
+    recentAiRequests.set(key, recent);
+    throw new GameError(`AIへの質問は同じ回線から1分に${AI_REQUESTS_PER_KEY}回までです。少し待ってください`);
+  }
+  fn();
+  recentAiRequests.set(key, [...recent, now]);
+}
+
 function createKey(socket: GameSocket): string {
   return addressToKey(socket.handshake.address ?? '') ?? `socket:${socket.id}`;
 }
@@ -244,6 +267,7 @@ function broadcast(room: Room): void {
   if (room.phase !== 'lobby') playedRooms.add(room.code);
   // 状態が変わるたびに、AI GMが次にすることがあるかを見る。処理中の印は配信の前に付ける
   driveAiGm(room);
+  driveItoAi(room);
   // 10の扉でGMがランダムなら、ロビーで次のGMを引いておいてから配る (切断・退出・設定変更で決め直す)
   room.refreshNextGm();
   for (const s of roomSockets(room.code)) {
@@ -352,6 +376,61 @@ function driveAiGm(room: Room): void {
       room.syncDoorsTimer();
       broadcast(room);
     });
+}
+
+/**
+ * itoのAI参加者の順番待ちから1件を流す (ルーム内で同時に1件だけ)。終わったら broadcast し、その中で次の1件を探す。
+ * 結果はラウンド番号と照合してから反映する。待合室へ戻った後に届いた古い応答は Room 側で捨てる
+ */
+function driveItoAi(room: Room): void {
+  const table = room.itoAi;
+  if (table.running || room.phase === 'lobby') return;
+  const job = table.takeJob();
+  if (!job) return;
+  table.running = true;
+  runItoAiJob(room, room.round, job)
+    .catch((e: unknown) => console.error('ito AI job chain failed:', aiErrorText(e)))
+    .finally(() => {
+      table.running = false;
+      if (rooms.get(room.code) === room) broadcast(room);
+    });
+}
+
+async function runItoAiJob(room: Room, round: number, job: ItoAiJob): Promise<void> {
+  if (job.kind === 'hint') {
+    try {
+      const { hints } = await generateHints(room.code, job.persona, room.topic, job.need, job.done, job.signal);
+      room.applyAiHints(job.aiId, round, hints);
+    } catch (e) {
+      console.error('ito AI hint failed:', aiErrorText(e));
+      room.failAiHints(job.aiId, round);
+    }
+    return;
+  }
+  // 人が書いた例え (ほかの参加者のもの) は公開情報なので渡す。ほかのAIの数字・理由は渡さない
+  const nameById = new Map(room.players.map((p) => [p.id, p.name]));
+  // 途中で退室した参加者の例えも残るので、名前が引けなければ空文字にする
+  const publicHints = room.cards
+    .filter((c) => c.ownerId !== job.aiId && c.hint)
+    .map((c) => ({ name: nameById.get(c.ownerId) ?? '', hint: c.hint }));
+  try {
+    const reply = await generateReply(
+      room.code,
+      job.persona,
+      job.cards,
+      {
+        topic: room.topic,
+        hints: publicHints,
+        history: job.history,
+        question: job.question,
+      },
+      job.signal,
+    );
+    room.applyAiReply(job.aiId, round, job.qaId, reply, true);
+  } catch (e) {
+    console.error('ito AI reply failed:', aiErrorText(e));
+    room.applyAiReply(job.aiId, round, job.qaId, AI_REPLY_FAILED, false);
+  }
 }
 
 /** AIへ渡す履歴。嘘で反転する前の正直な回答を渡し、AIが自分の回答と矛盾しないようにする */
@@ -681,6 +760,26 @@ io.on('connection', (socket: GameSocket) => {
     withRoom(socket, (room, pid) => room.backToLobby(pid)),
   );
 
+  // ---- itoのAI参加者 ----
+  socket.on(
+    'ai:add',
+    withRoom(socket, (room, pid) => room.addAi(pid)),
+  );
+  socket.on(
+    'ai:remove',
+    withRoom(socket, (room, pid, p) => room.removeAi(pid, p.aiId)),
+  );
+  socket.on(
+    'ai:ask',
+    withRoom(socket, (room, pid, p) =>
+      withAiRequestQuota(limitKey, () => room.askAi(pid, p.aiId, cleanText(p.question, LIMITS.aiQuestion))),
+    ),
+  );
+  socket.on(
+    'ai:regen',
+    withRoom(socket, (room, pid, p) => withAiRequestQuota(limitKey, () => room.regenAiHints(pid, p.aiId))),
+  );
+
   // ---- 10の扉 ----
   socket.on(
     'mode',
@@ -766,6 +865,11 @@ setInterval(() => {
     const kept = ats.filter((at) => now - at < CREATE_WINDOW_MS);
     if (kept.length === 0) recentCreates.delete(key);
     else recentCreates.set(key, kept);
+  }
+  for (const [key, ats] of recentAiRequests) {
+    const kept = ats.filter((at) => now - at < AI_REQUEST_WINDOW_MS);
+    if (kept.length === 0) recentAiRequests.delete(key);
+    else recentAiRequests.set(key, kept);
   }
   for (const [key, b] of joinBuckets) {
     refillJoinBucket(b, now);

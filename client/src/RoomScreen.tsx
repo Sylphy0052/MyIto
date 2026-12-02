@@ -1,3 +1,4 @@
+import { AiBadge } from './AiQa';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, Suspense, type KeyboardEvent } from 'react';
 import { AnimatePresence, m } from 'motion/react';
 import { isDoorsPhase, type ClientEventName, type ClientEventPayloads, type RoomView } from '../../shared/types';
@@ -197,6 +198,7 @@ export function RoomScreen({ view, act, onLeave, connected }: Props) {
               >
                 {p.id === view.hostId && <span className="host-star">★</span>}
                 {p.name}
+                {p.isAi && <AiBadge />}
               </m.span>
             ))}
           </AnimatePresence>
@@ -247,7 +249,7 @@ export function RoomScreen({ view, act, onLeave, connected }: Props) {
 
         {view.phase === 'lobby' ? (
           <m.div key="lobby" initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }}>
-            <Lobby view={view} isHost={isHost} act={act} />
+            <Lobby view={view} isHost={isHost} act={act} nameOf={nameOf} />
           </m.div>
         ) : isDoorsRound && view.doors ? (
           <m.div key="doors" initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }}>

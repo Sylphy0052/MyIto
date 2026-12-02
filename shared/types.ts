@@ -31,7 +31,18 @@ export const LIMITS = {
   doorsStockPerPlayer: 20,
   /** 10の扉: ログ上限のうち最終解答のために残す数。質問の段階の提案はここまで使えない */
   doorsFinalReserve: 20,
+  /** ito: 1ルームに入れられるAIの参加者の数 (人とAIの合計は maxPlayers に含める) */
+  maxAiPlayers: 4,
+  /** ito: AIへの質問の文字数 */
+  aiQuestion: 100,
+  /** ito: AIの回答の文字数 */
+  aiReply: 200,
+  /** ito: AIごとに残す質問と回答の数 (古い順に消す) */
+  aiQaLog: 30,
 } as const;
+
+/** ito: 同じ人がAIへ続けて質問できる最短の間隔 */
+export const AI_ASK_INTERVAL_MS = 5_000;
 
 export const DOORS_DEFAULT_QUESTIONS = 10;
 /** ロビーで決めるラウンドの制限時間の上限 (分) */
@@ -167,6 +178,38 @@ export interface PlayerView {
   id: string;
   name: string;
   connected: boolean;
+  /** itoのAIの参加者か。AIは常に接続中で、ホストにならない */
+  isAi: boolean;
+}
+
+/**
+ * AIの例えの状態。idle: ラウンド外 / waiting: 作る順番待ち / running: 作っている最中 /
+ * done: 作り終えた / failed: 作れなかった (例えが空のカードがある。ホストが作り直せる)
+ */
+export type AiHintState = 'idle' | 'waiting' | 'running' | 'done' | 'failed';
+
+export interface AiPlayerView {
+  /** 席のID (PlayerView.id と同じ) */
+  id: string;
+  /** 性格と口調の短い説明。待合室と質問欄に出す */
+  persona: string;
+  hintState: AiHintState;
+}
+
+/** waiting: 回答待ち / answered: 回答済み / failed: 呼出に失敗した (質問者は送り直せる) */
+export type AiQaStatus = 'waiting' | 'answered' | 'failed';
+
+export interface AiQaView {
+  id: string;
+  /** 通し番号。ルームの全AIを通して古い順 */
+  seq: number;
+  aiId: string;
+  askerId: string;
+  askerName: string;
+  question: string;
+  /** 回答。waiting のときは空 */
+  reply: string;
+  status: AiQaStatus;
 }
 
 export interface CardView {
@@ -214,6 +257,10 @@ export interface RoomView {
   notice: string;
   round: number;
   players: PlayerView[];
+  /** itoのAIの参加者。いなければ空 */
+  aiPlayers: AiPlayerView[];
+  /** itoのAIへの質問と回答 (古い順)。ラウンド中だけ入り、待合室に戻ると消える */
+  aiQa: AiQaView[];
   cards: CardView[];
   /** 列に置いたカードの並び (左が小さい側) */
   order: string[];
@@ -294,6 +341,14 @@ export interface ClientEventPayloads {
   'doors:extend-time': Empty;
   'doors:ai-retry': Empty;
   'doors:extend-request': Empty;
+  /** ito: ホストが待合室でAIの参加者を1人足す */
+  'ai:add': Empty;
+  /** ito: ホストが待合室でAIの参加者を外す。id は席のID */
+  'ai:remove': Fields<'aiId'>;
+  /** ito: 人がAIへ質問する。aiId は宛先の席のID */
+  'ai:ask': Fields<'aiId' | 'question'>;
+  /** ito: ホストが、例えを作れなかったAIに作り直させる。id は席のID */
+  'ai:regen': Fields<'aiId'>;
 }
 export type ClientEventName = keyof ClientEventPayloads;
 
